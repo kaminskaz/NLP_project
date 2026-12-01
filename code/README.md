@@ -58,3 +58,45 @@ python annot_merge.py --pack annotation_pack --exports returned --out poc_qa --p
 # only drop questions flagged by at least 2 annotators (useful on shared items):
 python annot_merge.py --pack annotation_pack --exports returned --out poc_qa --per-item 1 --drop-flagged --min-flags 2
 ```
+
+## PoC pipeline: relevance methods M0–M4 on the human-verified PoC set (`poc_pipeline/`)
+
+Runs every question of `data/poc_qa/poc_qa.csv` (68 items = 136 questions, 1 relevant + 1 irrelevant per item)
+through the five methods of the study design and scores them against the human labels.
+
+| method | model | input | calls |
+|---|---|---|---|
+| M0 detection-only | Qwen2.5-VL-32B-Instruct-AWQ | misleading chart + list of 11 misleaders | 68 |
+| M1 plain / M2 defect-aware / M3 CoT | Qwen2.5-VL-32B-Instruct-AWQ | misleading chart + question (+ defect / + staged prompt) | 3 × 136 |
+| M4 committee | Qwen2.5-VL-32B-AWQ, InternVL3-38B-AWQ, Kimi-VL-A3B | clean **and** misleading chart + question (QA) | 3 × 272 |
+| judge | Phi-4 (14B, fp16), text only — Gemma-3 is refused by vLLM in fp16 and T4 has no bf16 | question + gold + answer | 816 |
+
+Prompts are in `poc_pipeline/prompts/`, all settings (seed 0, greedy decoding, max tokens, image resolution,
+model revisions) in `poc_pipeline/config.yaml`; their SHA-256 hashes are stored in every run's `manifest.json`.
+
+### Reproduce
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r code/poc_pipeline/requirements.txt
+pytest code/poc_pipeline/tests                    # parsers, grader, metric properties
+code/poc_pipeline/run_poc.sh mock                 # local end-to-end check, fake outputs, no GPU
+# GPU run on Kaggle (T4 x2), needs a Kaggle API token in ~/.kaggle; change USER in kaggle/prepare_kaggle.py
+code/poc_pipeline/run_poc.sh smoke 2              # 2 items, all models + judge check
+code/poc_pipeline/run_poc.sh full                 # all 136 questions
+```
+`run_poc.sh` packages code + CSV + the 136 images into a private Kaggle dataset, pushes a kernel that installs
+vLLM and runs `run_all.py` (one process per model, resumable), downloads `/kaggle/working/<run>` and then runs
+`grade.py` and `analyze.py` locally. Re-grading or re-analysing a finished run needs no GPU:
+```bash
+python code/poc_pipeline/grade.py   --run-dir results/poc/full
+python code/poc_pipeline/analyze.py --run-dir results/poc/full
+```
+
+### Outputs (`results/poc/<run>/`)
+- `manifest.json`: git commit, data/prompt/config hashes, seed, item list, call counts; `run_status.json`
+- `requests/*.jsonl`: every prompt sent; `raw/<model>.jsonl`: every output with tokens, finish reason and batch timing
+- `logs/<model>/`: `env.json` (GPU, driver, library versions, download/load/generate seconds), `timing.jsonl`
+  (per batch), `vram_trace.csv` (nvidia-smi every 1 s), `stdout.log`; `pip_freeze.txt`
+- `graded/`: `predictions.csv` (M0–M4 per question), `qa.csv` (judge + deterministic grade), `outcomes.csv`
+  (CC/CI/IC/II per model), `human_validation_sample.csv` (to be graded by a person)
+- `metrics/*.csv`, `figures/*.png`, `REPORT.md`
