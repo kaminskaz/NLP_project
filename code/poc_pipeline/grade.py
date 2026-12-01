@@ -154,6 +154,8 @@ def main():
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--judge", default="judge", help="raw/<judge>.jsonl to use (default judge)")
     ap.add_argument("--n-human", type=int, default=200)
+    ap.add_argument("--grader", choices=["judge", "deterministic"], default="judge",
+                    help="which grade decides correctness (both are always stored); deterministic = sensitivity check")
     a = ap.parse_args()
     cfg = load_config()
     run = a.run_dir
@@ -175,8 +177,9 @@ def main():
         j = judge.get(r["request_id"])
         jv = parse_judge(j["output"]) if j else None
         dv = det_grade(r["gold"], r["output"])
+        use_judge = a.grader == "judge" and jv is not None
         ref = r.get("misleading_answer_ref") or ""
-        targeted = (r["set"] == "misleading" and not (jv if jv is not None else dv) and ref != "" and
+        targeted = (r["set"] == "misleading" and not (jv if use_judge else dv) and ref != "" and
                     (numbers_match(to_number(ref), to_number(r["output"])) if to_number(ref) is not None
                      else _norm_text(ref) == _norm_text(r["output"])))
         qa.append(dict(request_id=r["request_id"], model=r["model"], set=r["set"], sample_id=r["sample_id"],
@@ -184,7 +187,7 @@ def main():
                        question=r["question"], gold=r["gold"], answer=r["output"].strip(),
                        misleading_answer_ref=ref, det_correct=dv, judge_correct=jv,
                        judge_raw=(j or {}).get("output"),
-                       correct=jv if jv is not None else dv, graded_by="judge" if jv is not None else "deterministic",
+                       correct=jv if use_judge else dv, graded_by="judge" if use_judge else "deterministic",
                        targeted_deception=bool(targeted), finish_reason=r.get("finish_reason")))
     qa = pd.DataFrame(qa)
     qa.to_csv(os.path.join(out, "qa.csv"), index=False)

@@ -19,7 +19,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from common import REPO, git_commit, load_config  # noqa: E402
 
-USER = "deptuchmateusz"
+def _kaggle_user():
+    """Kaggle username: $KAGGLE_USER, else ~/.kaggle/kaggle.json, else the account the PoC was run on."""
+    if os.environ.get("KAGGLE_USER"):
+        return os.environ["KAGGLE_USER"]
+    cred = os.path.expanduser("~/.kaggle/kaggle.json")
+    if os.path.exists(cred):
+        with open(cred) as f:
+            return json.load(f).get("username") or "deptuchmateusz"
+    return "deptuchmateusz"
+
+
+USER = _kaggle_user()
 DATASET = "attackviz-poc-bundle"
 PIP = ["vllm==0.34.0", "pyyaml", "pandas"]
 
