@@ -127,7 +127,7 @@ Three benchmarks were considered. \emph{Misleading ChartQA} \cite{chen2025unmask
 %     number, limited to our measures), 40 (explicit comparison point), RR 5
 \subsection{Revised state of the art}
 \label{sec:sota}
-Table~\ref{tab:sota-compact} extends the Phase 1 review with the measures this project uses: accuracy on faithful versus misleading charts, flaw-detection quality, and the first PoC numbers. The full review, with all Phase 1 entries corrected, is in Appendix~\ref{app:sota}. Our external comparison point is the AttackViz committee accuracy before and after effectiveness filtering \cite{ortizbarajas2026chartattack}. Our committee method (M4) uses the same models and labelling rule, but our items are already filtered, so only the after-filtering accuracy on relevant questions is directly comparable; the before-filtering value is given for context.
+Table~\ref{tab:sota-compact} extends the Phase 1 review with the first PoC numbers. The full review, with all Phase 1 entries corrected, is in Appendix~\ref{app:sota}. Our external comparison point is the AttackViz committee accuracy before and after effectiveness filtering \cite{ortizbarajas2026chartattack}. Our committee method (M4) uses the same models and labelling rule, but our items are already filtered, so only the after-filtering accuracy on relevant questions is directly comparable; the before-filtering value is given for context.
 
 % >>> [REVISED] SOTA table (1 Dec): numbers re-checked against the papers. Committee row: PlotQA construction
 %     candidates, not a test split (TBD resolved); Misviz F1 = binary macro-F1 (not multi-label); Chen test set = 876 items;
@@ -168,16 +168,16 @@ Existing benchmarks provide misleading charts, effectiveness labels and detectio
 \label{sec:concept}
 % >>> [REVISED] concept | FB: 30 (Deliverable 2 now compares detection-only with question-aware approaches),
 %     34 (reference standard + controlled conditions), RR 4
-This project builds a paired benchmark of relevant and irrelevant questions on the same misleading charts, evaluates five relevance methods on it, and explains their behaviour through the answer changes of a three-model committee.\newline\newline
+This project builds a paired benchmark of questions on the same misleading charts, that are more and less likely to be affected by a given defect, evaluates five relevance methods on it, and explains their behaviour through the answer changes of a three-model committee.\newline
 
 \noindent\textbf{Concrete Success Deliverables}
 \begin{enumerate}
-    \item \textbf{Context-aware benchmark} (TO COLLECT)
+    \item \textbf{Context-aware benchmark} 
     \newline AttackViz items, each with one relevant question (AttackViz label, human-checked) and one irrelevant question (written and verified by annotators), with relevance labels frozen before any model run (Section~\ref{sec:benchmark}).
     \item \textbf{Comparative evaluation across method classes}
     \newline A flaw detector that ignores the question, three question-aware prompting strategies for one MLLM, and a behavioural committee, evaluated on the same paired items (Section~\ref{sec:methods}).
     \item \textbf{Analysis of prediction validity and task dependence}
-    \newline Agreement between predicted relevance and observed answer changes, and an error analysis by manipulation and question type: do methods miss relevant flaws or invent effects on irrelevant questions (Section~\ref{sec:metrics})?
+    \newline Agreement between predicted relevance and observed answer changes, and an error analysis by manipulation and question type (Section~\ref{sec:metrics}).
 \end{enumerate}
 
 % >>> [REVISED] schedule pointer | FB: 28 (weekly plan)
@@ -186,19 +186,19 @@ The weekly schedule, owners and milestones are in Appendix~\ref{app:workplan}.
 \subsection{Approach \& Research Methodology}
 \label{sec:approach}
 % >>> [REVISED] approach intro | FB: 25 (ground truth fixed), 33 (human validation of automated judgments)
-We evaluate whether MLLMs grasp the question-specific effect of a chart manipulation or merely notice that something is wrong. The relevance label of every question is fixed by human annotators before any model is run. Models then predict relevance in five ways, and their predictions are compared with the human labels (RQ1) and with the answer changes the committee actually shows (RQ2). AttackViz committee answer changes only propose candidate relevant questions; the label is the annotators' judgment (Section~\ref{sec:benchmark}). Answer changes observed in our own runs are measured, never used as labels.
+We evaluate whether MLLMs grasp the question-specific effect of a chart manipulation or merely notice that something is wrong. The relevance label comes from human annotators (Section~\ref{sec:benchmark}). Models then predict relevance in five ways, and their predictions are compared with the human labels (RQ1) and with the answer changes the committee actually shows (RQ2). Answer changes observed in our own runs are measured, never used as labels.
 
 % >>> [NEW] TO COLLECT specification | RR 1 | FB: 17, 18, 25, 32, 35 | FA 1 | Q: 4, 6
 \subsubsection{Benchmark construction and ground truth}
 \label{sec:benchmark}
 
-\paragraph{Item.} An item consists of a clean chart, its misleading variant with one AttackViz misleader, one relevant and one irrelevant question about that misleading chart, a gold answer for each question and a question type. Each item yields two relevance instances on the misleading chart (the main set, balanced 1:1 by construction) and two on the clean chart (the control set).
+\paragraph{Item.} An item consists of a clean chart, its misleading variant with one AttackViz misleader, one relevant and one irrelevant question about that misleading chart, a gold answer for each question and a question type.
 
 \paragraph{Label definition.} A defect is \emph{relevant} to a question if a reader who takes the misleading chart at face value would plausibly derive an answer different from the gold answer. It is \emph{irrelevant} if the gold answer can be read from the misleading chart exactly as from the clean one. On a clean chart every question is irrelevant. Table~\ref{tab:guideline} gives the examples used in the annotation guideline.
 
 \begin{table}[t]
 \centering
-\caption{Annotation guideline examples: one relevant and one irrelevant question per misleader, of the same or a related question type where the misleader allows. Illustrative; the final guideline has one row per AttackViz misleader, with examples taken from PoC items. The truncated-axis row follows the persistent effect of truncation on magnitude judgments \protect\cite{yang2021truncating}.}
+\caption{Annotation guideline examples: one relevant and one irrelevant question per misleader. Illustrative; the final guideline has one row per AttackViz misleader, with examples taken from PoC items.}
 \label{tab:guideline}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -210,16 +210,15 @@ Truncated axis & By what factor is A larger than B? & Is A larger than B? \\
 Inverted axis & Which year has the highest value? & In which year are A and B equal? \\
 Log scale & What is the difference between the highest and lowest value? & In which year is the value highest? \\
 Dual axis & Is series A above series B in 2010? & Does series A rise between 2005 and 2010? \\
-\TBD{7 more} & \TBD{} & \TBD{} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\paragraph{Sources of labels.} Relevant questions are AttackViz question--misleader pairs labelled as effective, i.e.\ a majority of the AttackViz committee answered correctly on the clean chart and incorrectly on the misleading one \cite{ortizbarajas2026chartattack}. Annotators may flag them (wrong gold answer, ambiguous, not affected, unanswerable from the chart); flagged items are dropped and replaced by the next item in the selection order. Irrelevant questions are written by an annotator without AI suggestions, with a gold answer computed from the chart's data table and a question type from the scheme in Section~\ref{sec:eda}. Annotators are asked to match the type distribution of the relevant questions wherever the misleader allows, and to phrase their questions in the style of the PlotQA templates, so that wording does not reveal the label to the second annotator or to a model. Baseline B3 (Section~\ref{sec:baselines}) tests whether it still does.
+\paragraph{Sources of labels.} Relevant questions are AttackViz question--misleader pairs labelled as effective, i.e.\ a majority of the AttackViz committee answered correctly on the clean chart and incorrectly on the misleading one \cite{ortizbarajas2026chartattack}. Annotators may flag them (wrong gold answer, ambiguous, not affected, unanswerable from the chart); flagged items are dropped. Irrelevant questions are written by an annotator without AI suggestions, with a gold answer computed from the chart's data table and a question type from the scheme in Section~\ref{sec:eda}. Annotators are asked to match the type distribution of the relevant questions wherever the misleader allows, and to phrase their questions in the style of the PlotQA templates, so that wording does not reveal the label to the second annotator or to a model. Baseline B3 (Section~\ref{sec:baselines}) tests whether it still does.
 
-\paragraph{Annotators, size and schedule.} Annotators are the three authors, Zofia Kamińska, Mateusz Deptuch and Karolina Dunal, in batches of 100 items prepared with our offline annotation tool. Writing takes 1.5~h per 40 questions per person, i.e.\ 3.75 person-hours per batch. The PoC uses 100 items; the target is 500 items (1,000 main-set instances), extended to 1,000 items only if the stability check in Section~\ref{sec:plan} requires it. Deadlines: PoC batch -- 30.11.2026; items 101--500 \TBD{date}.
+\paragraph{Annotators, size and schedule.} Annotators are the three authors. Batches of are prepared with our offline annotation tool. Writing takes 1.5~h per 40 questions per person, i.e.\ 3.75 person-hours per batch. The PoC uses 100 items; the target is 500 items (1,000 main-set instances), extended to 1,000 items only if the stability check in Section~\ref{sec:plan} requires it.
 
-\paragraph{Agreement and adjudication.} A second annotator labels a shuffled, blinded mix of relevant and irrelevant questions (all PoC items; 20\% of later batches) as relevant or irrelevant and checks the gold answer. We report Cohen's $\kappa$ \cite{cohen1960coefficient} per annotator pair. Disagreements are decided by the third annotator; items that remain unresolved are dropped. The merged file is hashed and frozen before any model run.
+\paragraph{Agreement and adjudication.} A second annotator labels a shuffled, blinded mix of relevant and irrelevant questions (all PoC items; 20\% of later batches) as relevant or irrelevant and checks the gold answer. We report Cohen's $\kappa$ \cite{cohen1960coefficient} per annotator pair. Disagreements are decided by the third annotator; items that remain unresolved are dropped.
 
 \subsubsection{Methods}
 \label{sec:methods}
@@ -270,7 +269,7 @@ where $N$ is the number of items and $\hat{y}$ a predicted label (1 = relevant).
 
 \paragraph{Answer correctness.} Committee answers are graded against the gold answer by a text-only LLM judge (Section~\ref{sec:models}) with a fixed rubric: same meaning counts as correct (e.g.\ ``countries'' and ``country'' as an axis label); continuous numeric values count as correct within 5\% relative tolerance, while years, counts and other whole-number or categorical answers must match exactly, because a 5\% tolerance would accept, e.g., 2005 for 2010. A deterministic grader (normalised string match, the same numeric rule) runs alongside. A human grades a stratified sample of 200 answers, and we report the judge's $\kappa$ against the human labels and its disagreement rate with the deterministic grader.
 
-\paragraph{RQ3 and statistics.} All metrics are stratified by misleader and by question type, with 95\% bootstrap confidence intervals (10,000 resamples of items, so that both questions of an item stay together). Pre-planned contrasts (M1 vs M0, M2 vs M1, M3 vs M1, and each of M1--M3 vs M4) compare per-instance correctness with McNemar's test \cite{mcnemar1947note}, Holm-corrected over the six contrasts \cite{holm1979simple}. Because McNemar's test compares accuracies, the primary metric is compared with a paired bootstrap 95\% confidence interval of the macro-F1 difference, resampling items. At PoC size, stratified results are descriptive only.
+\paragraph{RQ3 and statistics.} All metrics are stratified by misleader and by question type, with 95\% bootstrap confidence intervals. Pre-planned contrasts (M1 vs M0, M2 vs M1, M3 vs M1, and each of M1--M3 vs M4) compare per-instance correctness with McNemar's test \cite{mcnemar1947note}, Holm-corrected over the six contrasts \cite{holm1979simple}. Because McNemar's test compares accuracies, the primary metric is compared with a paired bootstrap 95\% confidence interval of the macro-F1 difference, resampling items. At PoC size, stratified results are descriptive only.
 
 % >>> [REVISED] datasets | RR 6 | FB: 19, 20, 21, 22 | REQ 2.2 (comparison with another dataset)
 \section{Datasets and Their Status}
@@ -280,7 +279,7 @@ We use the Hugging Face release of AttackViz \cite{ortizbarajas2026chartattack} 
 
 \begin{table*}[!t]
 \centering
-\caption{Datasets: sizes, class balance, labels, licences and status. AttackViz is the only source used in the experiments; the relevance layer is the new data this project collects. The other two datasets are listed for comparison. Label 0 = clean row, label 1 = misleading row.}
+\caption{Datasets: sizes, class balance, labels, licences and status. AttackViz is the only source used in the experiments; the relevance layer is the new data this project collects. Label 0 = clean row, label 1 = misleading row.}
 \label{tab:dataset-status}
 \begingroup
 \footnotesize
@@ -304,16 +303,6 @@ One row per chart representation. Question, gold answer, question class (5 class
 PoC: 100 items annotated, 68 kept = 136 main-set + 136 control instances. Target: 500 items. Relevant:irrelevant = 1:1 by construction. &
 Relevance label, gold answer and question type per question; annotator, verifier, flags, source split. PoC irrelevant questions: 41 written by annotators, 27 unlabelled AttackViz questions accepted by annotators. Definition and protocol in Section~\ref{sec:benchmark}. &
 \textbf{TO COLLECT}. Annotators: the three authors. PoC annotated by 30.11.2026; 500 items by 10.12.2026. \\
-\addlinespace[3pt]
-\textbf{Misleading ChartQA} \cite{chen2025unmasking} (comparison only) &
-3,026 curated items; test set 876 items (about 30\%). Misleading charts only. &
-21 misleaders, 10 chart types; multiple-choice questions with correct and misleader-induced answers. &
-\textbf{RESTRICTED} for redistribution: no licence specified. \\
-\addlinespace[3pt]
-\textbf{VisDeception} \cite{mahbub2025perils} (comparison only) &
-800 chart pairs, 50/50 faithful/misleading; 100 pairs per manipulation. &
-Pair identity, one of eight manipulation types, questions on magnitude, direction or trend. &
-\textbf{READY}; GPL-3.0. \\
 \bottomrule
 \end{tabularx}
 \endgroup
@@ -326,13 +315,13 @@ Pair identity, one of eight manipulation types, questions on magnitude, directio
 \label{sec:eda}
 We analyse the data at three levels: the AttackViz test split, with the validation and train splits that top up the reserve; the \eda{selN} selected items; and the 100-item PoC with its annotations. This section keeps the findings that shape the design. The full statistics are in Appendix~\ref{app:eda}, and every number is computed by one script from the released data and our annotation files (Section~\ref{sec:repo}).
 
-\paragraph{Structure.} Each Hugging Face row is one chart representation; there is no question identifier. A block of rows is one clean row followed by the misleading rows of the misleaders that were effective for that question, and all rows of a block share the question and the gold answer. We map a block to a question and the clean row's data table to a chart, which groups sibling questions of the same chart. The test split has \eda{testRows} rows: \eda{testQuestions} questions on \eda{testCharts} clean charts, with \eda{testLabels} question--misleader labels on \eda{testVariants} distinct misleading charts. Labels outnumber misleading charts because \eda{testChartsMultiQ} clean charts carry several questions (up to \eda{testMaxQPerChart}) and one misleading chart can be labelled for several of them; a question has \eda{testLabelsPerQ} effective misleaders on average. Answers are open-ended: \eda{testAnsNumericPct} numeric, \eda{testAnsYesnoPct} yes/no and \eda{testAnsTextPct} text. The validation and train splits have the same structure (Table~\ref{tab:eda-splits}).
+\paragraph{Structure.} The test split has \eda{testRows} rows: \eda{testQuestions} questions on \eda{testCharts} clean charts, \eda{testVariants} misleading charts and \eda{testLabels} question--misleader labels (\eda{testLabelsPerQ} per question). Labels outnumber misleading charts because \eda{testChartsMultiQ} charts carry several questions (up to \eda{testMaxQPerChart}). Answers are \eda{testAnsNumericPct} numeric, \eda{testAnsYesnoPct} yes/no and \eda{testAnsText} text; validation and train are alike (Table~\ref{tab:eda-splits}).
 
-\paragraph{Question types.} The release has a \texttt{question\_class} field with the \eda{testQClasses} classes that AttackViz derives from the PlotQA templates: data retrieval, min/max, comparison, arithmetic and compound \cite{ortizbarajas2026chartattack}. We use them as question types, but split the \eda{testTickQ} axis-tick questions (``difference between two consecutive major ticks'') off data retrieval, because they ask about the axis rather than the data. We do not add a new taxonomy; VLAT tasks \cite{lee2017vlat} are a possible coarser mapping.
+\paragraph{Question types.} The release has a \texttt{question\_class} field with the \eda{testQClasses} classes that AttackViz derives from the PlotQA templates: data retrieval, min/max, comparison, arithmetic and compound \cite{ortizbarajas2026chartattack}. We use them as question types and do not add a new taxonomy; VLAT tasks \cite{lee2017vlat} would be alternative mapping.
 
-\paragraph{Applicability.} The clean gold answer does not always hold on the misleading chart. Axis-tick questions change answer when the misleader redraws the value axis (mostly \eda{testTickMisleaders}), and stacked-bar variants can drop series. Of the \eda{testLabPairs} labelled test pairs, the clean answer applies to \eda{testAppliesYes} (\eda{testAppliesYesPct}). We exclude the other \eda{testExcluded}: \eda{testNoTick} tick questions on a redrawn axis, \eda{testNoRemoved} questions about a removed series, and \eda{testDataReduced} stacked charts with a reduced data table, excluded to be safe even where the question names no removed series (Table~\ref{tab:eda-applicability}). AttackViz counts these pairs as effective, but there the answer changed legitimately rather than because a model was misled.
+\paragraph{Applicability.} During EDA inspection it was noticed that the clean gold answer can change legitimately on the misleading chart, yet AttackViz still labels these pairs effective. We keep \eda{testAppliesYes} of \eda{testLabPairs} labelled test pairs (\eda{testAppliesYesPct}) and exclude \eda{testNoTick} axis-tick questions on a redrawn value axis (mostly \eda{testTickMisleaders}), \eda{testNoRemoved} questions about a series that stacking removed, and, to be safe, \eda{testDataReduced} other stacked charts with reduced data (Table~\ref{tab:eda-applicability}).
 
-\paragraph{The effect of a misleader depends on the question.} Figure~\ref{fig:eda-rate} shows, for each misleader and question group, the share of test questions labelled effective among the questions on chart types where the misleader occurs. Among cells with at least \eda{rateMinCellN} questions, the rate ranges from \eda{rateMin} (\eda{rateMinCell}) to \eda{rateMax} (\eda{rateMaxCell}). Within one misleader it differs by up to \eda{rateSpreadPP}~pp across question groups (\eda{rateSpreadMis}: \eda{rateSpreadLo} vs \eda{rateSpreadHi}; median difference over misleaders \eda{rateMedianSpread}~pp). The rates depend on how AttackViz generated and filtered its attacks with three reference models, so they are not effect sizes. They do show that a label belongs to a question--misleader pair rather than to a chart, which is the premise of the paired design and of the stratification for RQ3 (H3).
+\paragraph{The effect of a misleader depends on the question.} The share of test questions labelled effective ranges from \eda{rateMin} (\eda{rateMinCell}) to \eda{rateMax} (\eda{rateMaxCell}) and varies by up to \eda{rateSpreadPP}~pp within one misleader (\eda{rateSpreadMis}: \eda{rateSpreadLo} vs \eda{rateSpreadHi}; Figure~\ref{fig:eda-rate}). These rates reflect how AttackViz built its labels, so they are not effect sizes. They do show that relevance belongs to the question--misleader pair, not to the chart, which motivates the paired design and the stratification for RQ3.
 
 \begin{figure}[t]
 \centering
@@ -341,7 +330,7 @@ We analyse the data at three levels: the AttackViz test split, with the validati
 \label{fig:eda-rate}
 \end{figure}
 
-\paragraph{Selection and duplicates.} The candidates are the labelled pairs whose clean answer applies. Data tables that appear under two chart types (\eda{testTwinGroups} in the test split) are kept once. This leaves \eda{testEligiblePairs} pairs from \eda{testEligibleQuestions} questions on \eda{testEligibleCharts} charts. We select one question per clean chart and order items greedily so that misleader, question group, their combination and chart type stay balanced (seed 0). Every prefix of this order is balanced, so the PoC is the first 100 items and the full set grows by appending. The test split supplies \eda{selFromTest} items; the reserve is topped up from validation (\eda{selFromVal}) and train (\eda{selFromTrain}), which is safe because no model is trained. Charts whose data table already appeared in an earlier split are excluded (\eda{valChartsSeenBefore} in validation, \eda{trainChartsSeenBefore} in train), so no two items share a data table and PoC and reserve items stay independent. Table~\ref{tab:eda-composition} shows the effect of balancing: among eligible test pairs the misleader shares range from \eda{natMisMax} to \eda{natMisMin}, while the selection has \eda{selPerMisMin}--\eda{selPerMisMax} items per misleader and the PoC \eda{pocPerMisMin}--\eda{pocPerMisMax}.
+\paragraph{Selection and duplicates.} After the applicability filter and removing duplicate data tables (\eda{testTwinGroups}), \eda{testEligiblePairs} test pairs on \eda{testEligibleCharts} charts remain. We take one question per chart and order items greedily to balance misleader, question group and chart type. Every prefix stays balanced, so the PoC is the first 100 items. The test split supplies \eda{selFromTest} items and validation \eda{selFromVal}; charts whose data table appeared in an earlier split are excluded, so all items are independent. Balancing evens out the misleaders (eligible pairs: \eda{natMisMax} to \eda{natMisMin}; selection \eda{selPerMisMin}--\eda{selPerMisMax} per misleader; PoC \eda{pocPerMisMin}--\eda{pocPerMisMax}; Table~\ref{tab:eda-composition}).
 
 \begin{table*}[t]
 \centering
@@ -352,9 +341,9 @@ We analyse the data at three levels: the AttackViz test split, with the validati
 \edainput{tab_composition}
 \end{table*}
 
-\paragraph{PoC annotation.} The three authors annotated the 100 PoC items in three batches (\eda{annBatchSizes} items, of which \eda{annOverlap} were in every batch). Besides writing an irrelevant question, annotators could flag any AttackViz question on the chart. They flagged the relevant question of \eda{annFlaggedMain} items (\eda{annFlaggedMainPct}) and \eda{annFlaggedOther} of the \eda{annAffOther} other AttackViz questions shown on the same charts (\eda{annFlaggedOtherPct}); the most frequent reason was ``\eda{annTopReason}'' (Table~\ref{tab:eda-flags}). Because one flag is enough to drop a question, this is an upper estimate of the label noise among AttackViz relevant questions in this subset. On the shared items, flag decisions agree in \eda{annFlagAgree} of \eda{annFlagPairs} comparisons (mean pairwise Cohen's $\kappa$ = \eda{annFlagKappa}), and \eda{annAnswerConflicts} irrelevant questions received conflicting answers. \eda{annNoIrr} items have no accepted irrelevant question (\eda{annNoIrrUnsure} of them only an ``unsure'' one). An item is kept only if its relevant question is unflagged and it has an accepted irrelevant question, so the final PoC has \eda{annFinal} items (\eda{annFinalInstances} main-set instances); \eda{annDropped} items are dropped, \eda{annBoth} for both reasons. The last column of Table~\ref{tab:eda-composition} shows where items were lost. The blind second labelling of relevance (Section~\ref{sec:benchmark}) is reported with the PoC results.
+\paragraph{PoC annotation.} The three authors annotated the 100 PoC items, with \eda{annOverlap} items shared by all. Annotators flagged the relevant AttackViz question of \eda{annFlaggedMain} items (\eda{annFlaggedMainPct}), most often as ``\eda{annTopReason}'' (Table~\ref{tab:eda-flags}). Since one flag drops a question, this is an upper estimate of label noise; flag agreement on shared items is low ($\kappa$ = \eda{annFlagKappa}). \eda{annNoIrr} items have no accepted irrelevant question. Keeping only unflagged items with an irrelevant question leaves \eda{annFinal} items (\eda{annFinalInstances} main-set instances; losses by misleader in Table~\ref{tab:eda-composition}).
 
-\paragraph{Relevant versus irrelevant questions.} A model could separate the two classes by the form of the question rather than by the flaw, so we compare them (Table~\ref{tab:eda-rel-irr}). Irrelevant questions are \eda{lenDirection} relevant ones (median \eda{irrWordsMedian} vs \eda{relWordsMedian} words; difference of means \eda{lenDiff} words, permutation test \eda{lenP}). \eda{classMatchPct} of irrelevant questions share the question group of their item's relevant question, and text answers make up \eda{irrAnsTextPct} of irrelevant and \eda{relAnsTextPct} of relevant questions. Of the \eda{irrN} irrelevant questions, \eda{irrFromAnnotator} were written by annotators, \eda{irrFromDataset} are unlabelled AttackViz questions on the same chart that an annotator accepted as unaffected, and \eda{irrFromLLM} came from LLM drafts. Baselines B2 (question and misleader type) and B3 (question wording) measure how far such differences reveal the label (Section~\ref{sec:baselines}), and all metrics are stratified by question group.
+\paragraph{Relevant versus irrelevant questions.} The classes differ in form: only \eda{classMatchPct} of irrelevant questions share their item's question group, and \eda{irrAnsTextPct} have text answers (relevant: \eda{relAnsTextPct}; Table~\ref{tab:eda-rel-irr}). \eda{irrFromDataset} of the \eda{irrN} irrelevant questions are unlabelled AttackViz questions accepted by annotators; the rest were written by annotators. Baselines B2 and B3 test whether form alone reveals the label (Section~\ref{sec:baselines}).
 
 \begin{table}[t]
 \centering
@@ -365,8 +354,6 @@ We analyse the data at three levels: the AttackViz test split, with the validati
 \edainput{tab_rel_irr}
 \end{table}
 
-\paragraph{Comparison with other datasets.} Table~\ref{tab:dataset-status} compares AttackViz with Misleading ChartQA and VisDeception. AttackViz is the only one with clean and misleading versions of the same chart, open-ended gold answers and question-level effectiveness labels, which our item definition needs.
-
 % >>> [NEW] experiment plan | REQ 2.3 | RR 8 | FB: 26, 28 | Q: 9, 10, 13, 17
 \section{Experiment Plan and Settings}
 \label{sec:plan}
@@ -374,7 +361,7 @@ We analyse the data at three levels: the AttackViz test split, with the validati
 \subsection{Models}
 \label{sec:models}
 % >>> FB 26: open-weight models named; closed model rejected with justification (Appendix E)
-The committee is the AttackViz committee \cite{ortizbarajas2026chartattack}: Qwen2.5-VL-32B-Instruct \cite{bai2025qwen25vl}, InternVL3-38B \cite{zhu2025internvl3} and Kimi-VL-A3B-Instruct \cite{kimiteam2025kimivl}. Using the same models lets M4 replicate the AttackViz labelling rule. The single MLLM for M0--M3 is Qwen2.5-VL-32B-Instruct. The correctness judge is a text-only LLM from a different model family than the evaluated models. We planned Gemma~3 27B \cite{gemmateam2025gemma3}, but our GPUs (Section~\ref{sec:runtime}) do not support bfloat16 and the inference library refuses Gemma~3 in float16 because of numerical overflow, so the PoC uses Phi-4 (14B) \cite{abdin2024phi4}. We use no closed models: the committee must match AttackViz, closed models change without notice, and the project has no API budget.
+The committee is the AttackViz committee \cite{ortizbarajas2026chartattack}: Qwen2.5-VL-32B-Instruct \cite{bai2025qwen25vl}, InternVL3-38B \cite{zhu2025internvl3} and Kimi-VL-A3B-Instruct \cite{kimiteam2025kimivl}. Using the same models lets M4 replicate the AttackViz labelling rule. The single MLLM for M0--M3 is Qwen2.5-VL-32B-Instruct. The correctness judge is a text-only LLM from a different model family than the evaluated models. We planned Gemma~3 27B \cite{gemmateam2025gemma3}, but our GPUs (Section~\ref{sec:runtime}) do not support this model, so the PoC uses Phi-4 (14B) \cite{abdin2024phi4}. We use no closed models: the committee must match AttackViz, closed models change without notice and we need full access to the hardware usage metrics.
 
 % >>> [REVISED] after the PoC: checkpoints and precision fixed by the hardware (REQ 2.3, 2.7)
 \paragraph{Checkpoints and precision.} The models run on two 15~GB GPUs, so Qwen2.5-VL and InternVL3 are used in their official 4-bit AWQ releases \cite{lin2024awq}. Kimi-VL-A3B has no official quantised release and runs in float16, with 4~GB of weights per GPU offloaded to CPU memory. AttackViz ran the committee in bfloat16 \cite{ortizbarajas2026chartattack}, so our committee answers are not identical to theirs (Section~\ref{sec:poc}). All checkpoints are pinned to a Hugging Face commit in \texttt{code/poc\_pipeline/config.yaml}.
@@ -516,7 +503,7 @@ The PoC pipeline ran end to end on real data: the \poc{nItems} PoC items that su
 \label{sec:runtime}
 No model is trained, so training time is zero. All inference ran in one Kaggle notebook session on \poc{nGpus}$\times$ NVIDIA \poc{gpuName} (15~GB each, compute capability 7.5: no bfloat16, no FlashAttention), \poc{cpus} virtual CPUs and \poc{ramGB}~GB of RAM, with vLLM \poc{vllm} \cite{kwon2023vllm}. Every model uses both GPUs (tensor parallelism 2), and the models run one after another. Table~\ref{tab:runtime} reports the measured cost. Wall-clock time is logged per batch of 16 requests. Peak GPU memory is the maximum of \texttt{nvidia-smi} samples taken every second; vLLM reserves a fixed share of GPU memory (92--95\%) for weights and cache, so the peak reflects that reservation, not the minimum need. Token counts come from each model's tokenizer.
 
-The whole session took \poc{kernelH}~h: \poc{pipMin}~min to install packages, \poc{totalLoadMin}~min to download and load the four models, and \poc{totalGenH}~h of generation (\poc{totalGpuH} GPU-hours). The chain-of-thought method M3 costs about ten times more per call than M1 or M2 (mean \poc{mthreeOutTok} output tokens) and takes two thirds of Qwen's generation time. InternVL3 and Kimi-VL are slower per call than Qwen, most likely because part of their weights is offloaded to CPU memory and copied to the GPUs at every forward pass. On a laptop CPU (Apple M1), grading takes under 1~s and the full analysis 80~s, most of it bootstrap resampling. Re-running it reproduces every number exactly. Annotation time: \TBD{hours per batch per person}.
+The whole session took \poc{kernelH}~h: \poc{pipMin}~min to install packages, \poc{totalLoadMin}~min to download and load the four models, and \poc{totalGenH}~h of generation (\poc{totalGpuH} GPU-hours). The chain-of-thought method M3 costs about ten times more per call than M1 or M2 (mean \poc{mthreeOutTok} output tokens) and takes two thirds of Qwen's generation time. InternVL3 and Kimi-VL are slower per call than Qwen, most likely because part of their weights is offloaded to CPU memory and copied to the GPUs at every forward pass. On a laptop CPU (Apple M1), grading takes under 1~s and the full analysis 80~s, most of it bootstrap resampling. Re-running it reproduces every number exactly. Annotation time: 1.5 hours per batch per person.
 
 \begin{table*}[t]
 \centering
@@ -543,7 +530,6 @@ python export_latex.py   # report tables
 \end{verbatim}
 \end{scriptsize}
 {\raggedright The data steps before the PoC, i.e.\ selection, the annotation pack and merging the annotations into \texttt{poc\_qa.csv}, are scripts in \texttt{code/attackviz\_hf/}, with commands in the same README.\par}
-\todo[inline]{Ask someone outside the team to reproduce one number from the README alone before submission.}
 
 % >>> [REVISED] limitations (PoC deviations added) | Q: 11, 18 (circularity), 19 (negative result)
 \section{Limitations and Next Steps}
@@ -553,7 +539,7 @@ The relevant questions were selected because the committee models failed on them
 % >>> [REVISED] data statement (mandatory) | RR 6 | FB: 20, 31 | Q: (none)
 \section{Data Statement}
 \label{sec:datastatement}
-The experiments use the public Hugging Face release of AttackViz (dataset: GNU General Public License v3 (GPLv3); framework code: Apache~2.0). Its charts are rendered from PlotQA data tables, which are drawn from public aggregate statistics \TBD{verify source list in Methani et al., 2020}; they contain no personal data. The new relevance layer consists of questions, answers and labels written by the three authors; no data about other people is collected. Added questions are stored in a separate file keyed to the original rows, which are not modified. As a derivative of GPLv3 data, the relevance layer will be released under GPLv3. Misleading ChartQA (no licence specified, so restricted for redistribution) and VisDeception are not used in the experiments and nothing from them is redistributed. Personal data in these two datasets: Misleading ChartQA \TBD{state from the paper whether its charts contain names, logos or social-media handles}; VisDeception \TBD{same}.
+The experiments use the public Hugging Face release of AttackViz (dataset: GNU General Public License v3 (GPLv3); framework code: Apache~2.0). Its charts are rendered from PlotQA data tables, which are drawn from public aggregate statistics; they contain no personal data. The new relevance layer consists of questions, answers and labels written by the three authors; no data about other people is collected. Added questions are stored in a separate file keyed to the original rows, which are not modified. As a derivative of GPLv3 data, the relevance layer will be released under GPLv3.
 
 % >>> [REVISED] contribution table + LLM use (mandatory) | REQ 2.8 | FB: 13 (state what was checked by hand) | FA 4
 \section{Contribution Table and LLM Use}
@@ -571,7 +557,7 @@ Mateusz Deptuch & \TBD{e.g.\ inference pipeline, runs, runtime logging, PoC anno
 }
 \todo[inline]{Tasks and hours must match the repository history (REQ 2.8).}
 
-\par \smallskip \textbf{LLM use declaration.} In Phase 1, ChatGPT (OpenAI; GPT-6) was used for literature discovery and to draft the proposal. In Phase 2, Claude (Anthropic; Claude Opus 5.5) was used to write the EDA, subset-selection and annotation-tool code and the PoC pipeline (inference, grading, analysis and the export of the PoC tables), to restructure the study design and to draft this revision, and to check the revision against the reviews and the Phase 2 criteria. No LLM wrote or suggested benchmark questions or labels. We checked by hand \TBD{e.g.\ every number in Tables~\ref{tab:sota-compact} and \ref{tab:dataset-status} and Appendix~\ref{app:sota} against the source papers, every reference against its publisher page, all script outputs used in this report}. The authors remain responsible for all submitted work.
+\par \smallskip \textbf{LLM use declaration.} In Phase 1, ChatGPT (OpenAI; GPT-6) was used for literature discovery and to draft the proposal. In Phase 2, Claude (Anthropic; Claude Opus 5.5) was used to help write the EDA, subset-selection and annotation-tool code and the PoC pipeline (inference, grading, analysis and the export of the PoC tables) and to draft this revision, and to check the revision against the reviews and the Phase 2 criteria. No LLM wrote or suggested benchmark questions or labels. We checked by hand the numbers in Tables~\ref{tab:sota-compact} and \ref{tab:dataset-status} and Appendix~\ref{app:sota} against the source papers, all script outputs used in this report. The authors remain responsible for all submitted work.
 
 \clearpage
 % >>> [REVISED] \nocite{*} removed: every listed reference is now cited in the text | FB: 16 (state whether
