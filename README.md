@@ -40,9 +40,13 @@ Relevance results on the 68 PoC items (deterministic grading; Table 6 of the rep
 | M1 plain prompt | 0.41 [0.35, 0.47] | 0.07 |
 | M2 defect-aware prompt | 0.58 [0.51, 0.65] | 0.26 |
 | M3 structured defect-menu CoT prompt | 0.64 [0.57, 0.72] | 0.37 |
+| M2-T: M2 prompt without the image (text only) | 0.45 [0.38, 0.52] | 0.13 |
 | M4 committee vote (sees the original chart) | 0.76 [0.69, 0.82] | 0.44 |
 | B2 metadata logistic regression | 0.56 [0.48, 0.63] | 0.26 |
 | B3 question-only logistic regression | 0.77 [0.70, 0.83] | 0.56 |
+
+Controls (Table 7): on the original charts, where the target misleader is absent, M1–M3 still call 4%, 22% and 49% of questions relevant;
+M2 with a wrong misleader (M2-wrong) reaches macro-F1 0.54. A repeated committee run reproduced all 816 answers.
 
 ## Data preparation (before the PoC)
 EDA, item selection and annotation: see [`code/README.md`](code/README.md), sections *Run* and *Annotation*.

@@ -1,7 +1,7 @@
 # Contributions and repository history
 
 Maps each Phase 2 deliverable to its paths and commits (`git log`, branch `phase2-revision`). Hours per author are
-in Table 10 of the report (`documentation/REPORT/project-phase2-report.tex`, Section 10); this file does not change them.
+in Table 9 of the report (`documentation/REPORT/project-phase2-report.tex`, Section 10); this file does not change them.
 Git authors `kaminskaz` and `Zofia Kamińska` are the same person; `DeptuchMateusz` is Mateusz Deptuch.
 Work done outside git (annotation in the offline HTML tool, report writing on Overleaf, the presentation) shows up only
 through the files it produced, committed by one team member.

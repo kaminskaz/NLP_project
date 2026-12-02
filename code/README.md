@@ -92,7 +92,8 @@ git status --short results documentation/REPORT/generated            # empty out
 ```
 Expected Table 6 values (macro-F1 [95% CI] / pair accuracy): M0 0.50 [0.49, 0.50] / 0.00; M1 0.41 [0.35, 0.47] / 0.07;
 M2 0.58 [0.51, 0.65] / 0.26; M3 0.64 [0.57, 0.72] / 0.37; M4 0.76 [0.69, 0.82] / 0.44; B1 0.33 / 0.00;
-TP 0.50 [0.42, 0.58] / 0.21; B2 0.56 [0.48, 0.63] / 0.26; B3 0.77 [0.70, 0.83] / 0.56.
+TP 0.50 [0.42, 0.58] / 0.21; B2 0.56 [0.48, 0.63] / 0.26; B3 0.77 [0.70, 0.83] / 0.56;
+M2-T 0.45 [0.38, 0.52] / 0.13.
 The bootstrap, permutation test and cross-validation folds are seeded (seed 0 in `config.yaml`).
 Wall-clock CPU times (B2/B3 fitting, analysis) are measured once with `analyze.py ... --record-timing`, which writes
 `metrics/cpu_timing.json`; a plain rerun leaves that file unchanged.
@@ -109,7 +110,7 @@ sensitivity table.
 
 ### B. Experimental reproduction (Kaggle, 2× Tesla T4)
 Requirements: a Kaggle account with phone verification (GPU + internet), an API token in `~/.kaggle/`, and GPU quota
-(PoC about 7 h, extra runs about 5 h; Table 9 of the report). No Hugging Face token is needed. Additionally:
+(PoC about 7 h, extra runs about 5.2 h; Table 8 of the report). No Hugging Face token is needed. Additionally:
 ```bash
 pip install kaggle==2.2.5 huggingface_hub==2.5.0 pyarrow==26.0.1
 ```
