@@ -13,15 +13,28 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
+import time
+
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import cohen_kappa_score, matthews_corrcoef, roc_auc_score
-from statsmodels.stats.contingency_tables import mcnemar
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
 from statsmodels.stats.multitest import multipletests
 
 from common import load_config, read_jsonl, write_json
 
 METHODS = ["M0", "M1", "M2", "M3", "M4"]
+BASELINES = ["B1", "TP", "B2", "B3"]
 METHOD_NAMES = {"M0": "M0 detection-only", "M1": "M1 plain (EX1)", "M2": "M2 defect-aware (EX2)",
-                "M3": "M3 self-reflective CoT (EX3)", "M4": "M4 committee vote", "TP": "type-prior baseline"}
+                "M3": "M3 structured defect-menu CoT (EX3)", "M4": "M4 committee vote", "TP": "type-prior baseline",
+                "B1": "B1 always relevant", "B2": "B2 metadata LR (question type + target misleader)",
+                "B3": "B3 question-only LR (TF-IDF)", "M2T": "M2-T text-only Qwen (M2 prompt, no image)"}
+# prespecified contrasts (A, B): Phase 2 plan, then the two added after the PoC (mid-term Q&A)
+CONTRASTS = [("M1", "M0"), ("M2", "M1"), ("M3", "M1"), ("M3", "M4"), ("M3", "B3"), ("M2", "M2T")]
+ADDED_AFTER_POC = {("M3", "B3"), ("M2", "M2T")}
 CLASSES = ["relevant", "irrelevant"]
 COMMITTEE = ["qwen", "internvl", "kimi"]
 OUTCOMES = ["CC", "CI", "IC", "II"]
@@ -59,28 +72,63 @@ def metrics(df):
     for c in CLASSES:
         f, p, r = _f1(gt, pred, c)
         out.update({f"precision_{c}": float(p), f"recall_{c}": float(r), f"f1_{c}": float(f)})
-    cov = df[np.isin(pred, CLASSES)]
+    cov = df[np.isin(pred, CLASSES)]      # selective performance on decided questions (secondary; M4 abstains)
     out["macro_f1_covered_only"] = macro_f1(cov.truth.to_numpy(), cov.pred.to_numpy()) if len(cov) else np.nan
+    out["accuracy_covered_only"] = float(np.mean(cov.truth == cov.pred)) if len(cov) else np.nan
     return out
 
 
-def bootstrap(df, cfg):
-    """Percentile CIs, resampling items so both questions of an item stay together."""
+# Item-level count matrix: one row per item, columns = counts that macro-F1, accuracy and pair accuracy are built
+# from. Resampling or permuting whole items is then a matrix product (both questions of an item stay together).
+_CNT = ["tp_rel", "pred_rel", "gt_rel", "tp_irr", "pred_irr", "gt_irr", "correct", "n", "pair_ok"]
+
+
+def item_counts(df, items):
+    d = df.assign(ok=df.pred == df.truth)
+    g = d.groupby("sample_id")
+    c = pd.DataFrame({
+        "tp_rel": g.apply(lambda x: ((x.pred == "relevant") & (x.truth == "relevant")).sum(), include_groups=False),
+        "pred_rel": g.apply(lambda x: (x.pred == "relevant").sum(), include_groups=False),
+        "gt_rel": g.apply(lambda x: (x.truth == "relevant").sum(), include_groups=False),
+        "tp_irr": g.apply(lambda x: ((x.pred == "irrelevant") & (x.truth == "irrelevant")).sum(), include_groups=False),
+        "pred_irr": g.apply(lambda x: (x.pred == "irrelevant").sum(), include_groups=False),
+        "gt_irr": g.apply(lambda x: (x.truth == "irrelevant").sum(), include_groups=False),
+        "correct": g.ok.sum(), "n": g.size(),
+        "pair_ok": g.apply(lambda x: float(len(x) == 2 and x.ok.all()), include_groups=False)})
+    return c.reindex(items)[_CNT].to_numpy(float)
+
+
+def _from_sums(S, n_items):
+    """macro-F1, accuracy, pair accuracy from summed counts (rows = resamples)."""
+    def f1(tp, pr, gt):
+        p = np.divide(tp, np.maximum(pr, 1))
+        r = np.divide(tp, np.maximum(gt, 1))
+        return np.where(p + r > 0, 2 * p * r / np.where(p + r > 0, p + r, 1), 0.0)
+    mf1 = (f1(S[:, 0], S[:, 1], S[:, 2]) + f1(S[:, 3], S[:, 4], S[:, 5])) / 2
+    return mf1, S[:, 6] / S[:, 7], S[:, 8] / n_items
+
+
+def _resample_weights(n_items, cfg):
+    """Bootstrap weights (B x n_items): how often each item is drawn; same draws for every method (paired)."""
     b = cfg["bootstrap"]
     rng = np.random.default_rng(b["seed"])
-    items = np.array(sorted(df.sample_id.unique()))
-    groups = {s: g for s, g in df.groupby("sample_id")}
-    acc, f1, pair = [], [], []
-    for _ in range(b["resamples"]):
-        s = pd.concat([groups[i] for i in rng.choice(items, len(items))])
-        gt, pred = s.truth.to_numpy(), s.pred.to_numpy()
-        acc.append(np.mean(gt == pred))
-        f1.append(macro_f1(gt, pred))
-        both = (s.pred == s.truth).to_numpy().reshape(-1, 2).all(1) if len(s) % 2 == 0 else None
-        pair.append(both.mean() if both is not None else np.nan)
-    lo, hi = (1 - b["ci"]) / 2 * 100, (1 + b["ci"]) / 2 * 100
-    return {f"{k}_ci": [float(np.nanpercentile(v, lo)), float(np.nanpercentile(v, hi))]
-            for k, v in [("accuracy", acc), ("macro_f1", f1), ("pair_accuracy", pair)]}
+    idx = rng.integers(0, n_items, size=(b["resamples"], n_items))
+    W = np.zeros((b["resamples"], n_items))
+    np.add.at(W, (np.repeat(np.arange(b["resamples"]), n_items), idx.ravel()), 1)
+    return W
+
+
+def _ci(v, cfg):
+    q = cfg["bootstrap"]["ci"]
+    return [float(np.nanpercentile(v, (1 - q) / 2 * 100)), float(np.nanpercentile(v, (1 + q) / 2 * 100))]
+
+
+def bootstrap(df, cfg, items=None, W=None):
+    """Percentile CIs from item-level resampling (both questions of an item stay together)."""
+    items = items if items is not None else np.array(sorted(df.sample_id.unique()))
+    W = W if W is not None else _resample_weights(len(items), cfg)
+    f1, acc, pair = _from_sums(W @ item_counts(df, items), len(items))
+    return {"accuracy_ci": _ci(acc, cfg), "macro_f1_ci": _ci(f1, cfg), "pair_accuracy_ci": _ci(pair, cfg)}
 
 
 def binarise(pred):
@@ -100,23 +148,88 @@ def type_prior(preds):
     return q.assign(method="TP", pred=out)
 
 
-def mcnemar_tests(preds, best):
-    w = preds.assign(ok=preds.pred == preds.truth).pivot_table(index=["sample_id", "label"], columns="method",
-                                                             values="ok", aggfunc="first")
+def paired_tests(allp, cfg):
+    """Prespecified contrasts (CONTRASTS). Primary: paired item-level bootstrap 95% CI of the macro-F1 difference;
+    significance: paired item-level permutation test (the two methods' predictions swapped within an item),
+    two-sided, Holm-corrected across the contrasts that could be computed. Secondary: pair-accuracy difference CI.
+    Same resamples (seed) for every contrast."""
+    b = cfg["bootstrap"]
+    items = np.array(sorted(allp.sample_id.unique()))
+    W = _resample_weights(len(items), cfg)
+    rng = np.random.default_rng(b["seed"] + 1)
+    Sw = rng.integers(0, 2, size=(b["resamples"], len(items))).astype(float)   # 1 = swap within item
     rows = []
-    for a, b in [("M1", "M0"), ("M2", "M1"), ("M3", "M1"), (best, "M4")]:
-        if a not in w or b not in w or a == b:
+    for a, c in CONTRASTS:
+        A, B = allp[allp.method == a], allp[allp.method == c]
+        if not len(A) or not len(B):
             continue
-        x, y = w[a].astype(bool), w[b].astype(bool)
-        tab = [[int((x & y).sum()), int((x & ~y).sum())], [int((~x & y).sum()), int((~x & ~y).sum())]]
-        res = mcnemar(tab, exact=True)
-        rows.append(dict(contrast=f"{a} vs {b}", a_only_correct=tab[0][1], b_only_correct=tab[1][0],
-                         acc_a=float(x.mean()), acc_b=float(y.mean()), p_value=float(res.pvalue)))
+        CA, CB = item_counts(A, items), item_counts(B, items)
+        fa, _, pa = _from_sums(CA.sum(0, keepdims=True), len(items))
+        fb, _, pb = _from_sums(CB.sum(0, keepdims=True), len(items))
+        d_obs, dp_obs = float(fa[0] - fb[0]), float(pa[0] - pb[0])
+        bfa, _, bpa = _from_sums(W @ CA, len(items))
+        bfb, _, bpb = _from_sums(W @ CB, len(items))
+        pfa, _, _ = _from_sums((1 - Sw) @ CA + Sw @ CB, len(items))
+        pfb, _, _ = _from_sums(Sw @ CA + (1 - Sw) @ CB, len(items))
+        perm = pfa - pfb
+        p = (1 + np.sum(np.abs(perm) >= abs(d_obs) - 1e-12)) / (len(perm) + 1)
+        rows.append(dict(contrast=f"{a} vs {c}", a=a, b=c, added_after_poc=(a, c) in ADDED_AFTER_POC,
+                         macro_f1_a=float(fa[0]), macro_f1_b=float(fb[0]), macro_f1_diff=d_obs,
+                         macro_f1_diff_ci=_ci(bfa - bfb, cfg), p_perm=float(p),
+                         pair_acc_diff=dp_obs, pair_acc_diff_ci=_ci(bpa - bpb, cfg)))
     t = pd.DataFrame(rows)
     if len(t):
-        t["p_holm"] = multipletests(t.p_value, method="holm")[1]
+        t["p_holm"] = multipletests(t.p_perm, method="holm")[1]
         t["significant_0.05"] = t.p_holm < 0.05
     return t
+
+
+def cv_baselines(preds, qtext, cfg):
+    """B2 (metadata: one-hot question type + target misleader) and B3 (question-only: TF-IDF word uni+bigrams) as
+    logistic regressions; out-of-fold predictions from 5-fold CV grouped by item (both questions of an item in the
+    same fold), preprocessing fitted inside each training fold, fixed hyperparameters, no search."""
+    q = preds[preds.method == "M1"][["sample_id", "label", "truth", "question_class", "misleader",
+                                     "chart_type"]].merge(qtext, on=["sample_id", "label"]).reset_index(drop=True)
+    y = (q.truth == "relevant").astype(int).to_numpy()
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=cfg["seed"])
+    lr = dict(C=1.0, solver="lbfgs", max_iter=1000, class_weight=None)
+    specs = {
+        "B2": Pipeline([("enc", ColumnTransformer([("oh", OneHotEncoder(handle_unknown="ignore"),
+                                                    ["question_class", "misleader"])])),
+                        ("lr", LogisticRegression(**lr))]),
+        "B3": Pipeline([("enc", ColumnTransformer([("tfidf", TfidfVectorizer(ngram_range=(1, 2), lowercase=True,
+                                                                            sublinear_tf=True, min_df=1), "question")])),
+                        ("lr", LogisticRegression(**lr))]),
+    }
+    out, timing = [], {}
+    for name, pipe in specs.items():
+        pred = np.empty(len(q), dtype=object)
+        t0 = time.perf_counter()
+        for tr, te in cv.split(q, y, groups=q.sample_id):
+            from sklearn.base import clone
+            m = clone(pipe).fit(q.iloc[tr], y[tr])
+            pred[te] = np.where(m.predict(q.iloc[te]) == 1, "relevant", "irrelevant")
+        timing[name] = time.perf_counter() - t0
+        out.append(q.drop(columns=["question"]).assign(method=name, pred=pred))
+    b1 = q.drop(columns=["question"]).assign(method="B1", pred="relevant")
+    return pd.concat(out + [b1], ignore_index=True), timing
+
+
+def text_only_preds(extra_run, questions):
+    """M2-T predictions (Qwen, M2 prompt without the image) from the Phase 2 extra run, if it exists."""
+    path = os.path.join(extra_run, "raw", "qwen.jsonl") if extra_run else ""
+    if not path or not os.path.exists(path):
+        return pd.DataFrame()
+    from grade import GT, parse_yes_no
+    rows = []
+    for r in read_jsonl(path):
+        if r["method"] != "m2_text_only":
+            continue
+        q = questions.loc[(r["sample_id"], r["label"])]
+        rows.append(dict(method="M2T", sample_id=r["sample_id"], label=r["label"], truth=GT[r["label"]],
+                         misleader=q.misleader, question_class=q.question_class, chart_type=q.chart_type,
+                         pred={"yes": "relevant", "no": "irrelevant"}.get(parse_yes_no(r["output"]), "parse_error")))
+    return pd.DataFrame(rows)
 
 
 def method_agreement(preds):
@@ -166,6 +279,49 @@ def diagnosis(preds):
                                        detection_recall=("named_true_misleader", "mean"),
                                        any_flag_rate=("pred", lambda p: (p == "relevant").mean())).reset_index()
     return pd.DataFrame(rows), per
+
+
+def target_diagnostics(preds, audit_path):
+    """Target-misleader metrics (C4, B6): M0 target recall/precision on the misleading chart, the share of M0 flags
+    that name a feature the spec audit finds on the ORIGINAL chart (pre-existing), M3's defect list (mean length,
+    target precision), and M1-M3 on the spec-clean subset (original chart without any spec-flagged feature)."""
+    out = {}
+    m0 = preds[preds.method == "M0"].drop_duplicates("sample_id")
+    flags = [d.split(";") if isinstance(d, str) and d else [] for d in m0.defects]
+    n_flags = sum(len(f) for f in flags)
+    hit = [t in f for t, f in zip(m0.misleader, flags)]
+    out.update(m0_charts=len(m0), m0_flags=n_flags, m0_charts_any_flag=int(sum(bool(f) for f in flags)),
+               m0_target_recall=float(np.mean(hit)), m0_target_precision=float(sum(hit) / n_flags) if n_flags else np.nan,
+               m0_mean_flags=float(n_flags / len(m0)))
+    m3 = preds[(preds.method == "M3") & preds.defects.notna()]
+    lists = [d.split(";") if d else [] for d in m3.defects.astype(str).replace("nan", "")]
+    n3 = sum(len(x) for x in lists)
+    out.update(m3_mean_defects=float(n3 / len(lists)) if lists else np.nan,
+               m3_target_precision=float(sum(t in x for t, x in zip(m3.misleader, lists)) / n3) if n3 else np.nan)
+    if not audit_path or not os.path.exists(audit_path):
+        return out, pd.DataFrame()
+    from phase2_extra.audit_original_charts import FEATURE_TO_MISLEADER
+    au = pd.read_csv(audit_path)
+    orig = au[au.version == "original"].set_index("sample_id")
+    pre = {sid: {FEATURE_TO_MISLEADER[f] for f in FEATURE_TO_MISLEADER if r[f]} for sid, r in orig.iterrows()}
+    nontarget = [(sid, x) for sid, t, f in zip(m0.sample_id, m0.misleader, flags) for x in f if x != t]
+    out.update(m0_nontarget_flags=len(nontarget),
+               m0_flags_preexisting=int(sum(x in pre.get(sid, set()) for sid, x in nontarget)),
+               m0_flags_preexisting_share=float(sum(x in pre.get(sid, set()) for sid, x in flags_all)
+                                                / n_flags) if (flags_all := [(sid, x) for sid, f in
+                                                                             zip(m0.sample_id, flags) for x in f])
+               else np.nan,
+               spec_clean_items=int((orig.n_features == 0).sum()), orig_charts=int(len(orig)))
+    clean = set(orig.index[orig.n_features == 0])
+    rows = []
+    for m in ["M0", "M1", "M2", "M3", "M4"]:
+        for subset, g in [("all", preds[preds.method == m]), ("spec-clean", preds[(preds.method == m) &
+                                                                                   preds.sample_id.isin(clean)])]:
+            if len(g):
+                rows.append(dict(method=m, subset=subset, n_items=g.sample_id.nunique(), n=len(g),
+                                 accuracy=float((g.pred == g.truth).mean()),
+                                 macro_f1=macro_f1(g.truth.to_numpy(), g.pred.to_numpy())))
+    return out, pd.DataFrame(rows)
 
 
 def committee_analyses(oc, preds, qa):
@@ -399,7 +555,13 @@ def error_gallery(preds, raw_by_id, k=2):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--extra-run", default=None,
+                    help="Phase 2 extra run (results/phase2_extra/run): adds M2-T to RQ1 and the contrasts")
+    ap.add_argument("--audit", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                                    "results", "phase2_extra", "original_chart_audit.csv"),
+                    help="original-chart audit (phase2_extra/audit_original_charts.py)")
     a = ap.parse_args()
+    t_start = time.perf_counter()
     cfg = load_config()
     run = a.run_dir
     gd, md_dir = os.path.join(run, "graded"), os.path.join(run, "metrics")
@@ -414,14 +576,20 @@ def main():
         os.path.join(run, "run_status.json")) else {}
 
     tp = type_prior(preds)
-    allp = pd.concat([preds, tp], ignore_index=True)
+    qtext = qa[["sample_id", "label", "question"]].drop_duplicates(["sample_id", "label"])
+    bl, bl_seconds = cv_baselines(preds, qtext, cfg)
+    qtab = preds[preds.method == "M1"].set_index(["sample_id", "label"], drop=False)
+    m2t = text_only_preds(a.extra_run, qtab)
+    allp = pd.concat([preds, tp, bl, m2t], ignore_index=True)
 
-    # 1-2. per-method metrics with CIs, confusion matrices
+    # 1-2. per-method metrics with CIs (one set of item resamples for all methods), confusion matrices
+    items = np.array(sorted(preds.sample_id.unique()))
+    W = _resample_weights(len(items), cfg)
     summary = []
-    for m in METHODS + ["TP"]:
+    for m in METHODS + BASELINES + ["M2T"]:
         g = allp[allp.method == m]
         if len(g):
-            summary.append(dict(method=m, name=METHOD_NAMES[m], **metrics(g), **bootstrap(g, cfg)))
+            summary.append(dict(method=m, name=METHOD_NAMES[m], **metrics(g), **bootstrap(g, cfg, items, W)))
     sm = pd.DataFrame(summary)
     sm.to_csv(os.path.join(md_dir, "rq1_summary.csv"), index=False)
     conf = allp.groupby(["method", "truth", "pred"]).size().unstack(fill_value=0)
@@ -434,10 +602,11 @@ def main():
     item_tab = pd.DataFrame(items).groupby(["method", "outcome"]).size().unstack(fill_value=0)
     item_tab.to_csv(os.path.join(md_dir, "rq1_item_outcomes.csv"))
 
-    # 3. McNemar (best question-aware single-VLM method vs committee)
-    best = sm[sm.method.isin(["M1", "M2", "M3"])].sort_values("macro_f1").method.iloc[-1] if len(sm) else "M1"
-    mc = mcnemar_tests(preds, best)
-    mc.to_csv(os.path.join(md_dir, "rq1_mcnemar.csv"), index=False)
+    # 3. prespecified contrasts: paired item-level bootstrap CI + permutation test, Holm-corrected
+    mc = paired_tests(allp, cfg)
+    mc.to_csv(os.path.join(md_dir, "rq1_contrasts.csv"), index=False)
+    tdiag, spec_clean = target_diagnostics(preds, a.audit)
+    spec_clean.to_csv(os.path.join(md_dir, "spec_clean_subset.csv"), index=False)
     # 4. method overlap
     agree, correct, hard = method_agreement(preds)
     agree.to_csv(os.path.join(md_dir, "method_agreement.csv"), index=False)
@@ -488,8 +657,12 @@ def main():
 
     figures(run, summary, s_mis, dist)
     write_json(os.path.join(md_dir, "summary.json"), dict(
-        rq1=summary, mcnemar=mc.to_dict("records"), rq2=r2.to_dict("records"), judge=judge_stats,
-        common_mode=common, hard_core=[list(h) for h in hard], question_length_auc=len_auc))
+        rq1=summary, contrasts=mc.to_dict("records"), rq2=r2.to_dict("records"), judge=judge_stats,
+        common_mode=common, hard_core=[list(h) for h in hard], question_length_auc=len_auc,
+        target_diagnostics=tdiag, spec_clean=spec_clean.to_dict("records"),
+        baseline_fit_seconds={k: round(v, 2) for k, v in bl_seconds.items()},
+        grader=str(qa.graded_by.mode().iloc[0]) if len(qa) else None,
+        analysis_seconds=round(time.perf_counter() - t_start, 1)))
 
     # ---------------------------------------------------------------- REPORT.md
     reqs = {(r["sample_id"], r["label"]): r for r in read_jsonl(os.path.join(run, "requests", "qwen.jsonl"))
@@ -517,11 +690,15 @@ def main():
         f"({cfg['models']['judge']['repo']}) "
         "(≥2 CI → relevant, ≥2 CC → irrelevant, otherwise undetermined = error).\n",
         "## RQ1 — relevance classification (human ground truth)\n", md(smd),
-        "TP = type-prior baseline (majority label of the question class, leave-one-item-out; C4).\n",
+        "TP = type-prior baseline (majority label of the question class, leave-one-item-out); B1 = always relevant; "
+        "B2 / B3 = logistic regressions on metadata / question wording, out-of-fold from 5-fold CV grouped by item; "
+        "M2T = M2 prompt without the image (Phase 2 extra run). M4 abstains (undetermined) on some questions: it "
+        "counts as a miss for the true class and adds no false positive; `*_covered_only` = decided questions only.\n",
         "![macro-F1](figures/01_macro_f1.png)\n",
         "### Confusion matrices\n", md(conf, index=True),
         "### Item-level outcomes (both questions of an item)\n", md(item_tab, index=True),
-        "### McNemar tests (exact, Holm-corrected)\n", md(mc),
+        "### Prespecified contrasts (paired item-level bootstrap CI and permutation test, Holm-corrected)\n", md(mc),
+        f"Target-misleader diagnostics: {json.dumps(tdiag)}\n", "Spec-clean subset:\n", md(spec_clean),
         "### Method agreement (Cohen's κ)\n", md(agree),
         f"Questions no method classifies correctly (hard core): {len(hard)}\n",
         "## RQ2 — predicted relevance vs observed answer flips\n",
