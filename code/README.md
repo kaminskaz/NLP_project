@@ -34,7 +34,8 @@ Options: `--n-total 1000 --n-poc 100` (defaults), `--pool labeled` (no controls)
 # 1. build the pack from your labelled run (3 annotators, 10 items shared by all for agreement)
 python annot_make_pack.py --run hf_out_labeled --out annotation_pack --batches 3 --overlap 10
 
-# 2. optional: let an LLM draft candidates, then rebuild the pack with them
+# 2. optional (NOT used for the benchmark: no LLM wrote or suggested questions; reconcile.py checks this):
+#    let an LLM draft candidates, then rebuild the pack with them
 pip install anthropic            # or openai
 python annot_llm_draft.py --pack annotation_pack --provider anthropic --model <model> --limit 5   # trial
 python annot_llm_draft.py --pack annotation_pack --provider anthropic --model <model>
@@ -56,108 +57,90 @@ Flagged questions stay in `poc_qa` (columns `flagged`, `n_flags`, `n_seen`, `fla
 ```bash
 python annot_merge.py --pack annotation_pack --exports returned --out poc_qa --per-item 1 --drop-flagged
 # only drop questions flagged by at least 2 annotators (useful on shared items):
-python annot_merge.py --pack annotation_pack --exports returned --out poc_qa --per-item 1 --drop-flagged --min-flags 2
-```
+python annot_merge.py --pac## PoC pipeline and Phase 2 revision (`poc_pipeline/`)
 
-## PoC pipeline: relevance methods M0–M4 on the human-verified PoC set (`poc_pipeline/`)
+Everything in the Phase 2 report comes from stored outputs in this repository, through scripts. There are two levels:
+**(A) results reproduction on a CPU** (minutes, no GPU, no account) and **(B) experimental reproduction on Kaggle**
+(2× T4 GPUs, hours).
 
-Runs every question of `data/poc_qa/poc_qa.csv` (68 items = 136 questions, 1 relevant + 1 irrelevant per item)
-through the five methods of the study design and scores them against the human labels.
-The reported PoC run is `results/poc/full/` (code at tag `poc-prompts-v1`, commit `bc9c292`);
-its report is [`results/poc/full/REPORT.md`](../results/poc/full/REPORT.md).
+| stored outputs | what |
+|---|---|
+| `data/poc_qa/poc_qa.csv`, `data/hf_out_labeled/subset/` | frozen PoC item file (68 items, 136 questions), selection file, chart images |
+| `data/annotation_results/` | the annotators' exports |
+| `results/poc/full/` | the PoC run (prompts at tag `poc-prompts-v1`), graded by the Phi-4 judge — **read-only** |
+| `results/poc/full_regrade/` | the same raw outputs graded with the deterministic rubric (primary) |
+| `results/phase2_extra/` | chart audit, reconciliation, M2-wrong mapping and `run/` (controls, M2-T, M2-wrong, repeated committee run; prompts at `poc-prompts-v2`) |
+| `documentation/REPORT/generated/` | every results table (`tab_*.tex`) and number (`results_macros.tex`) used by the report |
 
-| method | model | input | calls |
-|---|---|---|---|
-| M0 detection-only | Qwen2.5-VL-32B-Instruct-AWQ | misleading chart + list of 11 misleaders | 68 |
-| M1 plain / M2 defect-aware / M3 CoT | Qwen2.5-VL-32B-Instruct-AWQ | misleading chart + question (+ defect / + staged prompt) | 3 × 136 |
-| M4 committee | Qwen2.5-VL-32B-AWQ, InternVL3-38B-AWQ, Kimi-VL-A3B (fp16) | clean **and** misleading chart + question (QA) | 3 × 272 |
-| judge | Phi-4 (14B, fp16), text only (Gemma-3 is refused by vLLM in fp16 and T4 has no bf16) | question + gold + answer | 816 |
-
-Prompts are in `poc_pipeline/prompts/`. All settings are in `poc_pipeline/config.yaml`: seed 0, greedy decoding,
-max tokens, image resolution, and model repos pinned to Hugging Face commits. Their SHA-256 hashes are stored in
-every run's `manifest.json`.
-
-### What you need
-- Python 3.11+ (tested with 3.11.7 on macOS and Linux). Everything after inference runs on a CPU.
-- For a GPU rerun only: a Kaggle account with phone verification (needed for GPU + internet), an API token in
-  `~/.kaggle/` (`kaggle.json` or `access_token`), and about 7 h of the 30 h/week GPU quota. No Hugging Face token
-  is needed; all models are public. The Kaggle side installs `vllm==0.34.0` itself.
-- The data are in the repository: `data/poc_qa/poc_qa.csv` and the 136 chart images in
-  `data/hf_out_labeled/subset/images/`.
-
-### Reproduce
-All commands are run from the repository root.
+### A. Results reproduction (CPU, about 1 minute after installation)
+Requirements: Python 3.11 (tested with 3.11.7 on macOS arm64), about 1 GB of disk. All commands from the repository root.
 ```bash
-python3 -m venv .venv && source .venv/bin/activate        # the scripts expect the venv at ./.venv
-pip install -r code/poc_pipeline/requirements.txt
-pytest code/poc_pipeline/tests                            # 26 tests: parsers, grader, metric properties
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r code/poc_pipeline/requirements-cpu.txt
+pytest -q code/poc_pipeline/tests                        # parsers, grader rubric, metric properties
 
-# 1. Recompute every number of the PoC from the stored model outputs (CPU, ~1.5 min)
 cd code/poc_pipeline
-python grade.py   --run-dir ../../results/poc/full        # -> graded/  (judge + deterministic grades)
-python analyze.py --run-dir ../../results/poc/full        # -> metrics/, figures/, REPORT.md (bootstrap seed 0)
-git status ../../results/poc/full                         # nothing changed = numbers reproduced exactly
-python export_latex.py --det-run ../../results/poc/full_detgrade   # tables/numbers for the Phase 2 report
+python grade.py   --run-dir ../../results/poc/full_regrade          # deterministic rubric (primary grader)
+python analyze.py --run-dir ../../results/poc/full_regrade \
+                  --extra-run ../../results/phase2_extra/run \
+                  --audit ../../results/phase2_extra/original_chart_audit.csv
+python phase2_extra/analyze_extra.py                                 # controls, M2-T, M2-wrong, repeated run
+python export_latex.py                                               # -> documentation/REPORT/generated/
+python phase2_extra/check_abbrev.py                                  # abbreviations vs Appendix A
 cd ../..
-
-# 2. Local end-to-end check of the pipeline with fake model outputs (no GPU)
-code/poc_pipeline/run_poc.sh mock
-
-# 3. Full GPU rerun on Kaggle (2x T4): package -> push -> wait (~6.7 h) -> download -> grade -> analyse
-export KAGGLE_USER=<your kaggle username>     # only needed if ~/.kaggle/kaggle.json is absent
-code/poc_pipeline/run_poc.sh smoke 2          # optional: 2 items, all models + judge check (~35 min)
-code/poc_pipeline/run_poc.sh rerun            # all 136 questions -> results/poc/rerun/
+git status --short results documentation/REPORT/generated            # empty output = reproduced byte for byte
 ```
-`run_poc.sh <run-id>` packages the code, the CSV and the 136 images into a private Kaggle dataset
-(`<user>/attackviz-poc-bundle`; it is created on first use). It then pushes a private GPU notebook
-(`<user>/attackviz-poc-<run-id>`) that installs vLLM and runs `run_all.py`, one process per model. It polls until
-the notebook finishes, downloads `/kaggle/working/<run-id>` to `results/poc/<run-id>/`, and runs `grade.py` and
-`analyze.py`. Use a new run id (lowercase, no underscores), so that `results/poc/full/` is not overwritten.
-Greedy decoding on the same GPU type and library versions should give the same outputs, but vLLM does not guarantee
-bit-identical generations. Compare `metrics/rq1_summary.csv` with the one in `results/poc/full/`.
+Expected Table 6 values (macro-F1 [95% CI] / pair accuracy): M0 0.50 [0.49, 0.50] / 0.00; M1 0.41 [0.35, 0.47] / 0.07;
+M2 0.58 [0.51, 0.65] / 0.26; M3 0.64 [0.57, 0.72] / 0.37; M4 0.76 [0.69, 0.82] / 0.44; B1 0.33 / 0.00;
+TP 0.50 [0.42, 0.58] / 0.21; B2 0.56 [0.48, 0.63] / 0.26; B3 0.77 [0.70, 0.83] / 0.56.
+The bootstrap, permutation test and cross-validation folds are seeded (seed 0 in `config.yaml`).
+Wall-clock CPU times (B2/B3 fitting, analysis) are measured once with `analyze.py ... --record-timing`, which writes
+`metrics/cpu_timing.json`; a plain rerun leaves that file unchanged.
 
-**Grading sensitivity check.** Answers are graded by the Phi-4 judge by default. To recompute everything with the
-deterministic grader instead:
+Optional, need internet (they read the AttackViz release from Hugging Face, pinned revision): `phase2_extra/audit_original_charts.py`
+(chart-specification audit) and `phase2_extra/build_extra.py` (control requests). `phase2_extra/reconcile.py` recomputes the
+100 → 68 item accounting, reserve provenance and question origins offline.
+The original judge-graded run `results/poc/full/` is never rewritten; the report reads its metrics only for the grading
+sensitivity table.
+
+### B. Experimental reproduction (Kaggle, 2× Tesla T4)
+Requirements: a Kaggle account with phone verification (GPU + internet), an API token in `~/.kaggle/`, and GPU quota
+(PoC about 7 h, extra runs about 5 h; Table 9 of the report). No Hugging Face token is needed. Additionally:
 ```bash
-cp -R results/poc/full results/poc/full_detgrade && cd code/poc_pipeline
-python grade.py   --run-dir ../../results/poc/full_detgrade --grader deterministic
-python analyze.py --run-dir ../../results/poc/full_detgrade
+pip install kaggle==2.2.5 huggingface_hub==2.5.0 pyarrow==26.0.1
 ```
-
-### Measured cost of the reported run (Kaggle, 2× Tesla T4, 4 vCPU, 31 GB RAM, vLLM 0.34.0)
-| model | calls | load (s) | generation (h) | s/call | peak VRAM/GPU (GiB) |
-|---|---|---|---|---|---|
-| Qwen2.5-VL-32B-AWQ (M0–M3 + QA) | 748 | 376 | 1.37 | 6.6 (M3: 23.8) | 14.5 |
-| InternVL3-38B-AWQ (QA) | 272 | 574 | 1.79 | 23.7 | 13.9 |
-| Kimi-VL-A3B fp16 (QA) | 272 | 608 | 2.44 | 32.4 | 14.6 |
-| Phi-4 judge | 816 | 492 | 0.35 | 1.6 | 13.0 |
-
-Whole notebook: 6.7 h, including 4.4 min of pip install. Peak VRAM includes vLLM's pre-allocated KV cache.
-Hardware workarounds for T4 (no bf16, no FlashAttention, 64 KB shared memory) are commented in `config.yaml`.
+Pinned: AttackViz revision `b0bd9db9e385c9366233b5a68a70ec1921d86a77`; model commits and every generation setting in
+`code/poc_pipeline/config.yaml`; prompts at tags `poc-prompts-v1` (PoC) and `poc-prompts-v2` (M2-T); vLLM 0.34.0 on Kaggle.
+```bash
+cd code/poc_pipeline
+./run_poc.sh mock                  # local end-to-end test with fake model outputs (no GPU)
+./run_poc.sh rerun                 # PoC: M0-M3, committee QA, judge -> results/poc/rerun/ (~6.7 h)
+./run_phase2_extra.sh mock         # local test of the extra runs
+./run_phase2_extra.sh              # controls, M2-T, M2-wrong, repeated committee QA -> results/phase2_extra/run/
+```
+Each script packages code, items and images into a private Kaggle dataset (`<user>/attackviz-poc-bundle`), pushes a
+private GPU notebook, polls it, downloads the outputs and runs the analysis. Use a new run id so that stored runs are not
+overwritten. Greedy decoding on the same GPU type and library versions should give the same outputs, but vLLM does not
+guarantee bit-identical generations; compare `metrics/rq1_summary.csv` with the stored run.
 
 ### Files
 | file | role |
 |---|---|
 | `config.yaml`, `prompts/`, `misleaders.py` | everything that influences a model output |
-| `build_requests.py` | `poc_qa.csv` → one request per model call (`requests/<model>.jsonl`) |
-| `infer.py` | runs one model with vLLM (or `--backend mock`), resumable, logs timing / tokens / VRAM |
-| `run_all.py` | runs all models one after another, writes `manifest.json` and `run_status.json` |
-| `grade.py` | parses outputs, grades QA answers (judge + deterministic), CC/CI/IC/II, predictions M0–M4 |
-| `analyze.py` | all metrics, bootstrap CIs, McNemar + Holm, RQ2 κ, cost tables, figures, `REPORT.md` |
-| `export_latex.py` | LaTeX tables / numbers / figures for `documentation/REPORT/poc/` |
-| `kaggle/prepare_kaggle.py`, `kaggle/launcher.py` | Kaggle dataset bundle + notebook script |
-| `run_poc.sh` | the end-to-end orchestration above |
-| `judge_check.csv` | 20 hand-labelled grading cases, used by the smoke run |
+| `build_requests.py` | `poc_qa.csv` → one request per model call |
+| `infer.py` | runs one model with vLLM (or `--backend mock`); resumable; logs time, tokens, VRAM and CPU RAM |
+| `run_all.py` | runs all models one after another; `manifest.json` with commit, hashes and seed |
+| `grade.py` | parses outputs; grades QA answers (`--grader deterministic` default, or `judge`); M0–M4 predictions |
+| `analyze.py` | metrics, bootstrap CIs, B1/TP/B2/B3 baselines, paired bootstrap + permutation contrasts (Holm), RQ2 κ, diagnostics, cost |
+| `export_latex.py` | all report tables and numbers → `documentation/REPORT/generated/` |
+| `phase2_extra/` | chart audit, reconciliation, extra-run requests and analysis, abbreviation check |
+| `kaggle/`, `run_poc.sh`, `run_phase2_extra.sh` | Kaggle packaging and orchestration |
+| `judge_check.csv` | 20 hand-labelled grading cases used by the smoke run |
 
-### Outputs (`results/poc/<run>/`)
-- `manifest.json`: git commit, data/prompt/config hashes, seed, item list, call counts; `run_status.json`
-- `requests/*.jsonl`: every prompt sent; `raw/<model>.jsonl`: every output with tokens, finish reason and batch timing
-- `logs/<model>/`: `env.json` (GPU, driver, library versions, download/load/generate seconds), `timing.jsonl`
-  (per batch), `vram_trace.csv` (nvidia-smi every 1 s), `stdout.log`; `pip_freeze.txt`, `kernel_timing.txt`
-- `graded/`: `predictions.csv` (M0–M4 per question), `qa.csv` (judge + deterministic grade), `outcomes.csv`
-  (CC/CI/IC/II per model), `human_validation_sample.csv` (to be graded by a person)
-- `metrics/*.csv`, `figures/*.png`, `REPORT.md`
-- `_kaggle/`: the notebook output exactly as downloaded, including the notebook log
-
-Other folders in `results/poc/`: `smoke*` are the seven smoke runs used to make the models work on T4 (kept as a
-record); `full_detgrade` is the grading sensitivity check above.
+### Troubleshooting
+- **`git status` shows changed files after step A**: check `python --version` (3.11) and that the pinned versions are
+  installed (`pip freeze`); other pandas/scikit-learn versions can change the last digit of a CI.
+- **NumPy ABI errors (`_ARRAY_API not found`)**: a global conda/Anaconda Python is being used; activate `.venv`.
+- **`cpu_timing.json` missing**: run `analyze.py` once with `--record-timing`.
+- **Kaggle push fails with 403 / no GPU**: verify the phone number in Kaggle settings and check the weekly GPU quota.
+- **Kaggle notebook stays `QUEUED`**: GPU sessions wait for a free T4; the script keeps polling.

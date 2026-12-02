@@ -85,6 +85,9 @@ def main():
     ap.add_argument("--audit", default=os.path.join(REPO, "results/phase2_extra/original_chart_audit.csv"))
     a = ap.parse_args()
     run, poc = a.extra_run, a.poc_run
+    if not all(os.path.exists(os.path.join(run, "raw", f"{m}.jsonl")) for m in COMMITTEE):
+        print(f"no extra-run outputs in {run}/raw (run run_phase2_extra.sh first); nothing to analyse")
+        return
     md = os.path.join(run, "metrics")
     os.makedirs(md, exist_ok=True)
     pp = pd.read_csv(os.path.join(poc, "graded/predictions.csv"))

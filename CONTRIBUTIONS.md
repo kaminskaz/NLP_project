@@ -1,0 +1,23 @@
+# Contributions and repository history
+
+Maps each Phase 2 deliverable to its paths and commits (`git log`, branch `phase2-revision`). Hours per author are
+in Table 10 of the report (`documentation/REPORT/project-phase2-report.tex`, Section 10); this file does not change them.
+Git authors `kaminskaz` and `Zofia Kamińska` are the same person; `DeptuchMateusz` is Mateusz Deptuch.
+Work done outside git (annotation in the offline HTML tool, report writing on Overleaf, the presentation) shows up only
+through the files it produced, committed by one team member.
+
+| deliverable | paths | commits | git author |
+|---|---|---|---|
+| Phase 1 report and repository setup | `documentation/`, `README.md` | `cd3c23c`–`30a6070` (27–28 Oct) | Zofia Kamińska, Mateusz Deptuch |
+| EDA, subset selection, annotation tool and merge | `code/attackviz_hf/`, `data/hf_out_labeled/subset/` | `e47383f` (30 Nov) | kaminskaz |
+| Annotation exports (three annotators) and the frozen PoC item file | `data/annotation_results/`, `data/poc_qa/` | `e47383f` (30 Nov) | kaminskaz (annotation by all three authors) |
+| PoC pipeline (M0–M4, judge, grading, analysis, Kaggle runner) | `code/poc_pipeline/` | `bc9c292` (1 Dec) | DeptuchMateusz |
+| PoC GPU run and smoke runs | `results/poc/full/`, `results/poc/smoke*/` | `2c5f94b` (1 Dec) | DeptuchMateusz |
+| Phase 2 report: PoC, runtime and reproduction sections | `documentation/REPORT/` | `9ecf615`, `efb8fe3` (1–2 Dec) | DeptuchMateusz |
+| Phase 2 report: other sections, EDA tables, rebuttal | `documentation/REPORT/`, `documentation/REPORT/eda/` | `2a4c689`, `b2ffd66` (2 Dec) | kaminskaz |
+| Repository cleanup | — | `0964f68`, `0504576` (2 Dec) | kaminskaz |
+| Revision: chart audit, reconciliation, deterministic regrade, baselines B1–B3, statistics, extra Kaggle runs | `code/poc_pipeline/`, `results/poc/full_regrade/`, `results/phase2_extra/` | `06634b2`–`7c8ec4b` (2 Dec) | DeptuchMateusz (with Claude Code) |
+| Revision: generated tables and numbers, report edits C1–C9, README | `code/poc_pipeline/export_latex.py`, `documentation/REPORT/`, `README.md`, `code/README.md` | `d11bf76`–HEAD (2 Dec) | DeptuchMateusz (with Claude Code) |
+
+Not in git: the EDA generator that writes `documentation/REPORT/eda/` (`eda_phase2.py`, referenced in the report
+preamble) is not committed yet.
