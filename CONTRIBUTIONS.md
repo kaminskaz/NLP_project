@@ -16,8 +16,6 @@ through the files it produced, committed by one team member.
 | Phase 2 report: PoC, runtime and reproduction sections | `documentation/REPORT/` | `9ecf615`, `efb8fe3` (1–2 Dec) | DeptuchMateusz |
 | Phase 2 report: other sections, EDA tables, rebuttal | `documentation/REPORT/`, `documentation/REPORT/eda/` | `2a4c689`, `b2ffd66` (2 Dec) | kaminskaz |
 | Repository cleanup | — | `0964f68`, `0504576` (2 Dec) | kaminskaz |
+| EDA generator and full EDA outputs (report Section 3.1, Appendix F) | `code/attackviz_hf/eda_phase2.py`, `data/eda_phase2/` (copied to `documentation/REPORT/eda/`) | `eabf7fd` (2 Dec, on `main`; merged into `phase2-revision` in `450b86b`) | kaminskaz |
 | Revision: chart audit, reconciliation, deterministic regrade, baselines B1–B3, statistics, extra Kaggle runs | `code/poc_pipeline/`, `results/poc/full_regrade/`, `results/phase2_extra/` | `06634b2`–`7c8ec4b` (2 Dec) | DeptuchMateusz (with Claude Code) |
 | Revision: generated tables and numbers, report edits C1–C9, README | `code/poc_pipeline/export_latex.py`, `documentation/REPORT/`, `README.md`, `code/README.md` | `d11bf76`–HEAD (2 Dec) | DeptuchMateusz (with Claude Code) |
-
-Not in git: the EDA generator that writes `documentation/REPORT/eda/` (`eda_phase2.py`, referenced in the report
-preamble) is not committed yet.

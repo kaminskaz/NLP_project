@@ -97,6 +97,10 @@ The bootstrap, permutation test and cross-validation folds are seeded (seed 0 in
 Wall-clock CPU times (B2/B3 fitting, analysis) are measured once with `analyze.py ... --record-timing`, which writes
 `metrics/cpu_timing.json`; a plain rerun leaves that file unchanged.
 
+EDA numbers, tables and figures of Section 3.1 and Appendix F come from `code/attackviz_hf/eda_phase2.py`
+(`cd code/attackviz_hf && python eda_phase2.py --data ../../data --out ../../data/eda_phase2`; the report reads a copy in
+`documentation/REPORT/eda/`, identical to `data/eda_phase2/`).
+
 Optional, need internet (they read the AttackViz release from Hugging Face, pinned revision): `phase2_extra/audit_original_charts.py`
 (chart-specification audit) and `phase2_extra/build_extra.py` (control requests). `phase2_extra/reconcile.py` recomputes the
 100 → 68 item accounting, reserve provenance and question origins offline.
