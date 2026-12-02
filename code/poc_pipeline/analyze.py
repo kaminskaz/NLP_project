@@ -9,6 +9,7 @@ import argparse
 import glob
 import json
 import os
+import platform
 from itertools import combinations
 
 import numpy as np
@@ -555,6 +556,8 @@ def error_gallery(preds, raw_by_id, k=2):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--record-timing", action="store_true",
+                    help="also write metrics/cpu_timing.json (B2/B3 fit and analysis wall-clock time)")
     ap.add_argument("--extra-run", default=None,
                     help="Phase 2 extra run (results/phase2_extra/run): adds M2-T to RQ1 and the contrasts")
     ap.add_argument("--audit", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
@@ -660,9 +663,11 @@ def main():
         rq1=summary, contrasts=mc.to_dict("records"), rq2=r2.to_dict("records"), judge=judge_stats,
         common_mode=common, hard_core=[list(h) for h in hard], question_length_auc=len_auc,
         target_diagnostics=tdiag, spec_clean=spec_clean.to_dict("records"),
-        baseline_fit_seconds={k: round(v, 2) for k, v in bl_seconds.items()},
-        grader=str(qa.graded_by.mode().iloc[0]) if len(qa) else None,
-        analysis_seconds=round(time.perf_counter() - t_start, 1)))
+        grader=str(qa.graded_by.mode().iloc[0]) if len(qa) else None))
+    if a.record_timing:      # wall-clock CPU times vary between runs, so they are kept out of summary.json
+        write_json(os.path.join(md_dir, "cpu_timing.json"), dict(
+            baseline_fit_seconds={k: round(v, 2) for k, v in bl_seconds.items()},
+            analysis_seconds=round(time.perf_counter() - t_start, 1), machine=platform.platform()))
 
     # ---------------------------------------------------------------- REPORT.md
     reqs = {(r["sample_id"], r["label"]): r for r in read_jsonl(os.path.join(run, "requests", "qwen.jsonl"))

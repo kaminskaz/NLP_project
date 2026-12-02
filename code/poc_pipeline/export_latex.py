@@ -173,8 +173,9 @@ def main():
         "@{}lcccccc@{}",
         [b("A vs B"), b("$\\Delta$F1"), b("95\\% CI"), b("$p$"), b("$p_{\\mathrm{Holm}}$"), b("$\\Delta$pair"),
          b("95\\% CI")], rows))
-    N["fitBtwo"], N["fitBthree"] = (f"{S['baseline_fit_seconds'][k]:.2f}" for k in ["B2", "B3"])
-    N["analysisSec"] = f"{S['analysis_seconds']:.0f}"
+    TM = json.loads((met / "cpu_timing.json").read_text())       # measured once with analyze.py --record-timing
+    N["fitBtwo"], N["fitBthree"] = (f"{TM['baseline_fit_seconds'][k]:.2f}" for k in ["B2", "B3"])
+    N["analysisSec"] = f"{TM['analysis_seconds']:.0f}"
 
     # ------------------------------------------------------------ target-misleader diagnostics, spec-clean subset
     T = S["target_diagnostics"]

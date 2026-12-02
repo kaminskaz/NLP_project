@@ -712,10 +712,5 @@
       "macro_f1": 0.7485714285714284
     }
   ],
-  "baseline_fit_seconds": {
-    "B2": 0.05,
-    "B3": 0.03
-  },
-  "grader": "deterministic",
-  "analysis_seconds": 2.0
+  "grader": "deterministic"
 }
