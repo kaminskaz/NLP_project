@@ -11,6 +11,8 @@ M1,irrelevant,59,9,0
 M1,relevant,60,8,0
 M2,irrelevant,39,29,0
 M2,relevant,28,40,0
+M2T,irrelevant,10,58,0
+M2T,relevant,6,62,0
 M3,irrelevant,33,35,0
 M3,relevant,12,56,0
 M4,irrelevant,59,2,7

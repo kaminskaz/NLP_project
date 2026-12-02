@@ -65,6 +65,17 @@ M2,ineffective_color_scheme,16,0.625,0.625
 M2,inverted_axis,16,0.5,1.0
 M2,misrepresentation,14,0.8571428571428571,0.6428571428571429
 M2,truncated_axis,14,0.5714285714285714,0.35714285714285715
+M2T,3d,12,0.4166666666666667,0.5833333333333334
+M2T,dual_axis,14,0.5,1.0
+M2T,inappropriate_axis_range,14,0.5714285714285714,0.9285714285714286
+M2T,inappropriate_item_order,12,0.5,1.0
+M2T,inappropriate_use_of_line,6,0.3333333333333333,0.5
+M2T,inappropriate_use_of_log_scale,6,0.5,1.0
+M2T,inappropriate_use_of_stacked,12,0.5,1.0
+M2T,ineffective_color_scheme,16,0.5,0.875
+M2T,inverted_axis,16,0.5,1.0
+M2T,misrepresentation,14,0.8571428571428571,0.6428571428571429
+M2T,truncated_axis,14,0.5,1.0
 M3,3d,12,0.6666666666666666,0.8333333333333334
 M3,dual_axis,14,0.5,0.5714285714285714
 M3,inappropriate_axis_range,14,0.7857142857142857,0.7142857142857143
