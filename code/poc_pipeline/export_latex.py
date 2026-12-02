@@ -309,7 +309,7 @@ def main():
             c, cm = xcbm.loc[m], xcme[xcme.model == m]
             peak = max(json.loads(c.peak_vram_mib_per_gpu).values(), default=0) / 1024
             r_ram = ram.get(m, {}).get("peak_ram_used_gib")
-            run_lab = "controls, M2-T, M2-wrong, QA run 2" if m == "qwen" else "QA run 2"
+            run_lab = "controls, QA run 2" if m == "qwen" else "QA run 2"
             xsum.append([MODEL_NAMES[m], f"{c.download_s + c.load_s:.0f}", run_lab, f"{int(c.n_calls):,}",
                          f"{c.generate_s / 3600:.2f}", f"{c.generate_s / c.n_calls:.1f}",
                          f"{cm.prompt_tokens.sum() / c.n_calls:.0f} / {cm.output_tokens.sum() / c.n_calls:.1f}",
