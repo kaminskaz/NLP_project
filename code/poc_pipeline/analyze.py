@@ -1,0 +1,568 @@
+"""All PoC analyses that need no extra human input (concept section 3).
+
+  python analyze.py --run-dir RUN
+
+Reads RUN/graded/*.csv and RUN/logs, writes RUN/metrics/*.csv, RUN/figures/*.png, RUN/REPORT.md.
+Every random step (bootstrap) is seeded from config.yaml, so re-running gives identical numbers.
+"""
+import argparse
+import glob
+import json
+import os
+from itertools import combinations
+
+import numpy as np
+import pandas as pd
+from sklearn.metrics import cohen_kappa_score, matthews_corrcoef, roc_auc_score
+from statsmodels.stats.contingency_tables import mcnemar
+from statsmodels.stats.multitest import multipletests
+
+from common import load_config, read_jsonl, write_json
+
+METHODS = ["M0", "M1", "M2", "M3", "M4"]
+METHOD_NAMES = {"M0": "M0 detection-only", "M1": "M1 plain (EX1)", "M2": "M2 defect-aware (EX2)",
+                "M3": "M3 self-reflective CoT (EX3)", "M4": "M4 committee vote", "TP": "type-prior baseline"}
+CLASSES = ["relevant", "irrelevant"]
+COMMITTEE = ["qwen", "internvl", "kimi"]
+OUTCOMES = ["CC", "CI", "IC", "II"]
+# reference palette (dataviz skill, light mode), validated for 4 categorical slots
+CAT = ["#257de0", "#f47230", "#00b894", "#f2a600"]
+SEQ = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
+INK, INK2, GRID, AXIS = "#0b0b0b", "#5e5e5e", "#e7e7e7", "#c2c2c2"
+
+
+# ---------------------------------------------------------------- core metrics
+def _f1(gt, pred, cls):
+    tp = np.sum((pred == cls) & (gt == cls))
+    p = tp / max(np.sum(pred == cls), 1)
+    r = tp / max(np.sum(gt == cls), 1)
+    return (2 * p * r / (p + r) if p + r else 0.0), p, r
+
+
+def macro_f1(gt, pred):
+    """Macro-F1 over {relevant, irrelevant}; undetermined / parse_error count as errors."""
+    return float(np.mean([_f1(gt, pred, c)[0] for c in CLASSES]))
+
+
+def pair_accuracy(df):
+    ok = (df.pred == df.truth).groupby(df.sample_id).agg(["all", "size"])
+    ok = ok[ok["size"] == 2]
+    return float(ok["all"].mean()) if len(ok) else np.nan
+
+
+def metrics(df):
+    gt, pred = df.truth.to_numpy(), df.pred.to_numpy()
+    out = dict(n=len(df), accuracy=float(np.mean(gt == pred)), macro_f1=macro_f1(gt, pred),
+               mcc=float(matthews_corrcoef(gt, pred)) if len(set(pred)) > 1 else 0.0,
+               pair_accuracy=pair_accuracy(df), predicted_relevant_rate=float(np.mean(pred == "relevant")),
+               coverage=float(np.mean(np.isin(pred, CLASSES))), parse_error_rate=float(np.mean(pred == "parse_error")))
+    for c in CLASSES:
+        f, p, r = _f1(gt, pred, c)
+        out.update({f"precision_{c}": float(p), f"recall_{c}": float(r), f"f1_{c}": float(f)})
+    cov = df[np.isin(pred, CLASSES)]
+    out["macro_f1_covered_only"] = macro_f1(cov.truth.to_numpy(), cov.pred.to_numpy()) if len(cov) else np.nan
+    return out
+
+
+def bootstrap(df, cfg):
+    """Percentile CIs, resampling items so both questions of an item stay together."""
+    b = cfg["bootstrap"]
+    rng = np.random.default_rng(b["seed"])
+    items = np.array(sorted(df.sample_id.unique()))
+    groups = {s: g for s, g in df.groupby("sample_id")}
+    acc, f1, pair = [], [], []
+    for _ in range(b["resamples"]):
+        s = pd.concat([groups[i] for i in rng.choice(items, len(items))])
+        gt, pred = s.truth.to_numpy(), s.pred.to_numpy()
+        acc.append(np.mean(gt == pred))
+        f1.append(macro_f1(gt, pred))
+        both = (s.pred == s.truth).to_numpy().reshape(-1, 2).all(1) if len(s) % 2 == 0 else None
+        pair.append(both.mean() if both is not None else np.nan)
+    lo, hi = (1 - b["ci"]) / 2 * 100, (1 + b["ci"]) / 2 * 100
+    return {f"{k}_ci": [float(np.nanpercentile(v, lo)), float(np.nanpercentile(v, hi))]
+            for k, v in [("accuracy", acc), ("macro_f1", f1), ("pair_accuracy", pair)]}
+
+
+def binarise(pred):
+    return (pred == "relevant").astype(int)
+
+
+# ---------------------------------------------------------------- analyses
+def type_prior(preds):
+    """Zero-cost baseline (C4): majority label of the question class, leave-one-item-out."""
+    q = preds[preds.method == "M1"][["sample_id", "label", "truth", "question_class", "misleader",
+                                     "chart_type"]].copy()
+    out = []
+    for _, r in q.iterrows():
+        rest = q[(q.sample_id != r.sample_id) & (q.question_class == r.question_class)]
+        share = (rest.truth == "relevant").mean() if len(rest) else 0.5
+        out.append("relevant" if share >= 0.5 else "irrelevant")
+    return q.assign(method="TP", pred=out)
+
+
+def mcnemar_tests(preds, best):
+    w = preds.assign(ok=preds.pred == preds.truth).pivot_table(index=["sample_id", "label"], columns="method",
+                                                             values="ok", aggfunc="first")
+    rows = []
+    for a, b in [("M1", "M0"), ("M2", "M1"), ("M3", "M1"), (best, "M4")]:
+        if a not in w or b not in w or a == b:
+            continue
+        x, y = w[a].astype(bool), w[b].astype(bool)
+        tab = [[int((x & y).sum()), int((x & ~y).sum())], [int((~x & y).sum()), int((~x & ~y).sum())]]
+        res = mcnemar(tab, exact=True)
+        rows.append(dict(contrast=f"{a} vs {b}", a_only_correct=tab[0][1], b_only_correct=tab[1][0],
+                         acc_a=float(x.mean()), acc_b=float(y.mean()), p_value=float(res.pvalue)))
+    t = pd.DataFrame(rows)
+    if len(t):
+        t["p_holm"] = multipletests(t.p_value, method="holm")[1]
+        t["significant_0.05"] = t.p_holm < 0.05
+    return t
+
+
+def method_agreement(preds):
+    w = preds.pivot_table(index=["sample_id", "label"], columns="method", values="pred", aggfunc="first")
+    rows = []
+    for a, b in combinations([m for m in METHODS if m in w], 2):
+        rows.append(dict(a=a, b=b, kappa=float(cohen_kappa_score(w[a], w[b])), raw_agreement=float((w[a] == w[b]).mean())))
+    gt = preds.drop_duplicates(["sample_id", "label"]).set_index(["sample_id", "label"]).truth
+    correct = w.eq(gt, axis=0)
+    hard = correct[~correct.any(axis=1)].index.tolist()
+    return pd.DataFrame(rows), correct, hard
+
+
+def stratified(preds, by):
+    rows = []
+    for (m, k), g in preds.groupby(["method", by]):
+        rows.append(dict(method=m, **{by: k}, n=len(g), accuracy=float((g.pred == g.truth).mean()),
+                         predicted_relevant_rate=float((g.pred == "relevant").mean())))
+    return pd.DataFrame(rows)
+
+
+def value_of_information(strat):
+    w = strat.pivot_table(index="misleader", columns="method", values="accuracy")
+    out = pd.DataFrame(index=w.index)
+    for m in ["M2", "M3"]:
+        if m in w and "M1" in w:
+            out[f"{m}-M1"] = w[m] - w["M1"]
+    out["n"] = strat[strat.method == "M1"].set_index("misleader").n
+    return out.reset_index()
+
+
+def diagnosis(preds):
+    """M3: did the CoT name the true misleader? M0 detections as a condition for M1 (analysis 7)."""
+    rows = []
+    m3 = preds[preds.method == "M3"]
+    for named, g in m3.groupby(m3.named_true_misleader.map({1.0: "yes", 0.0: "no"}).fillna("unparsed")):
+        rows.append(dict(analysis="M3 accuracy | M3 named true misleader", condition=named, n=len(g),
+                         accuracy=float((g.pred == g.truth).mean())))
+    m0 = preds[preds.method == "M0"].set_index(["sample_id", "label"]).named_true_misleader
+    m1 = preds[preds.method == "M1"].set_index(["sample_id", "label"])
+    m1 = m1.assign(m0_named=m0.reindex(m1.index).map({1.0: "yes", 0.0: "no"}).fillna("unparsed"))
+    for named, g in m1.groupby("m0_named"):
+        rows.append(dict(analysis="M1 accuracy | M0 detected true misleader", condition=named, n=len(g),
+                         accuracy=float((g.pred == g.truth).mean())))
+    det = preds[preds.method == "M0"].drop_duplicates("sample_id")
+    per = det.groupby("misleader").agg(n_charts=("sample_id", "size"),
+                                       detection_recall=("named_true_misleader", "mean"),
+                                       any_flag_rate=("pred", lambda p: (p == "relevant").mean())).reset_index()
+    return pd.DataFrame(rows), per
+
+
+def committee_analyses(oc, preds, qa):
+    dist = oc.groupby(["model", "label", "outcome"]).size().unstack(fill_value=0).reindex(columns=OUTCOMES,
+                                                                                            fill_value=0)
+    m4 = preds[preds.method == "M4"].copy()
+    m4["n_CI"] = m4.votes.str.count(":CI")
+    m4["n_CC"] = m4.votes.str.count(":CC")
+    pattern = m4.groupby(["label", "n_CI", "n_CC"]).size().rename("n").reset_index()
+    # dissent: which member disagrees with a decided majority
+    dis = []
+    piv = oc.pivot_table(index=["sample_id", "label"], columns="model", values="outcome", aggfunc="first")
+    for (sid, lab), r in piv.iterrows():
+        dec = m4.set_index(["sample_id", "label"]).pred.get((sid, lab))
+        if dec not in CLASSES:
+            continue
+        want = "CI" if dec == "relevant" else "CC"
+        for m in r.index:
+            dis.append(dict(model=m, label=lab, dissent=r[m] != want))
+    dissent = pd.DataFrame(dis).groupby(["model", "label"]).dissent.mean().unstack() if dis else pd.DataFrame()
+    # flip rate per misleader (CI among clean-correct), by GT class
+    cc = oc[oc.clean_correct].merge(preds[preds.method == "M1"][["sample_id", "label", "misleader"]],
+                                    on=["sample_id", "label"])
+    flip = cc.assign(flip=cc.outcome == "CI").groupby(["misleader", "label"]).flip.agg(["mean", "size"]).reset_index()
+    # QA accuracy clean vs misleading by GT class; targeted deception
+    acc = qa.groupby(["model", "label", "set"]).correct.mean().unstack()
+    wrong_mis = qa[(qa.set == "misleading") & (~qa.correct.astype(bool)) & (qa.label == "affected")]
+    targeted = wrong_mis.groupby("model").targeted_deception.agg(["mean", "size"]).rename(
+        columns={"mean": "targeted_rate", "size": "n_wrong_affected_misleading"})
+    # common-mode failures: identical wrong answers across members on the misleading chart
+    wm = qa[(qa.set == "misleading") & (~qa.correct.astype(bool))]
+    same = wm.assign(a=wm.answer.str.lower().str.strip()).groupby(["sample_id", "label"]).a.agg(
+        lambda s: s.duplicated(keep=False).any() if len(s) > 1 else np.nan).dropna()
+    common = dict(questions_with_2plus_wrong=int(len(same)), share_identical_wrong=float(same.mean()) if len(same) else np.nan)
+    return dist, pattern, dissent, flip, acc, targeted, common
+
+
+def rq2(preds, oc):
+    """Agreement between Qwen's relevance predictions and observed flips (clean-correct only)."""
+    rows = []
+    targets = {f"flip_{m}": oc[oc.model == m] for m in COMMITTEE}
+    for meth in ["M0", "M1", "M2", "M3"]:
+        p = preds[preds.method == meth].set_index(["sample_id", "label"]).pred
+        for tname, o in targets.items():
+            o = o[o.clean_correct].set_index(["sample_id", "label"])
+            j = o.join(p, how="inner")
+            j = j[j.pred.isin(CLASSES)]
+            if len(j) < 2:
+                continue
+            y, x = (j.outcome == "CI").astype(int), binarise(j.pred)
+            rows.append(dict(method=meth, target=tname, relation="self" if tname == "flip_qwen" else "peer", n=len(j),
+                             kappa=float(cohen_kappa_score(x, y)) if len(set(x)) > 1 or len(set(y)) > 1 else np.nan,
+                             mcc=float(matthews_corrcoef(x, y)) if len(set(x)) > 1 and len(set(y)) > 1 else 0.0,
+                             p_flip_given_rel=float(y[x == 1].mean()) if (x == 1).any() else np.nan,
+                             p_flip_given_irr=float(y[x == 0].mean()) if (x == 0).any() else np.nan))
+        m4 = preds[preds.method == "M4"].set_index(["sample_id", "label"]).pred
+        j = pd.DataFrame(dict(p=p, t=m4)).dropna()
+        j = j[j.p.isin(CLASSES) & j.t.isin(CLASSES)]
+        if len(j) > 1:
+            x, y = binarise(j.p), binarise(j.t)
+            rows.append(dict(method=meth, target="majority_flip(M4)", relation="majority", n=len(j),
+                             kappa=float(cohen_kappa_score(x, y)),
+                             mcc=float(matthews_corrcoef(x, y)) if len(set(x)) > 1 and len(set(y)) > 1 else 0.0,
+                             p_flip_given_rel=float(y[x == 1].mean()) if (x == 1).any() else np.nan,
+                             p_flip_given_irr=float(y[x == 0].mean()) if (x == 0).any() else np.nan))
+    t = pd.DataFrame(rows)
+    if len(t):
+        t["flip_rate_difference"] = t.p_flip_given_rel - t.p_flip_given_irr
+    return t
+
+
+def cost_table(run, summary):
+    rows, per_method = [], []
+    for envf in sorted(glob.glob(os.path.join(run, "logs", "*", "env.json"))):
+        model = os.path.basename(os.path.dirname(envf))
+        env = json.load(open(envf))
+        tim = pd.DataFrame(read_jsonl(os.path.join(run, "logs", model, "timing.jsonl")))
+        n_gpu = len(env.get("env", {}).get("gpus") or []) or 0
+        peak = {}
+        vf = os.path.join(run, "logs", model, "vram_trace.csv")
+        if os.path.exists(vf):
+            v = pd.read_csv(vf)
+            if len(v):
+                peak = v.groupby("gpu").mem_used_mib.max().to_dict()
+        gen = float(tim.seconds.sum()) if len(tim) else 0.0
+        rows.append(dict(model=model, repo=env["model_cfg"]["repo"], backend=env.get("backend"),
+                         gpus=", ".join(g["name"] for g in env.get("env", {}).get("gpus") or []) or "none",
+                         n_calls=int(tim.n.sum()) if len(tim) else 0, download_s=round(env.get("download_seconds") or 0, 1),
+                         load_s=round(env.get("load_seconds") or 0, 1), generate_s=round(gen, 1),
+                         gpu_seconds=round(gen * n_gpu, 1),
+                         s_per_call=round(gen / tim.n.sum(), 3) if len(tim) and tim.n.sum() else np.nan,
+                         prompt_tokens=int(tim.prompt_tokens.sum()) if len(tim) else 0,
+                         output_tokens=int(tim.output_tokens.sum()) if len(tim) else 0,
+                         truncated_outputs=int(tim.truncated.sum()) if len(tim) else 0,
+                         peak_vram_mib_per_gpu=json.dumps({str(k): int(x) for k, x in peak.items()}),
+                         peak_vram_mib_total=int(sum(peak.values())) if peak else np.nan))
+        if len(tim):
+            for meth, g in tim.groupby("method"):
+                per_method.append(dict(model=model, method=meth, n_calls=int(g.n.sum()), generate_s=round(g.seconds.sum(), 1),
+                                       gpu_seconds=round(g.seconds.sum() * n_gpu, 1),
+                                       s_per_call=round(g.seconds.sum() / g.n.sum(), 3),
+                                       prompt_tokens=int(g.prompt_tokens.sum()), output_tokens=int(g.output_tokens.sum()),
+                                       mean_output_tokens=round(g.output_tokens.sum() / g.n.sum(), 1)))
+    pm = pd.DataFrame(per_method)
+    if len(pm):
+        key = {"m0_detect": "M0", "m1_plain": "M1", "m2_defect_aware": "M2", "m3_cot": "M3"}
+        f1 = {r["method"]: r["macro_f1"] for r in summary}
+        pm["relevance_method"] = pm.method.map(key)
+        pm["macro_f1_per_gpu_hour"] = [f1.get(m, np.nan) / (s / 3600) if isinstance(m, str) and s > 0 else np.nan
+                                       for m, s in zip(pm.relevance_method, pm.gpu_seconds)]
+    return pd.DataFrame(rows), pm
+
+
+# ---------------------------------------------------------------- figures
+def _style(ax):
+    for s in ["top", "right"]:
+        ax.spines[s].set_visible(False)
+    for s in ["left", "bottom"]:
+        ax.spines[s].set_color(AXIS)
+    ax.tick_params(colors=INK2, labelsize=9)
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+
+
+def figures(run, summary, strat, dist):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+    fig_dir = os.path.join(run, "figures")
+    os.makedirs(fig_dir, exist_ok=True)
+    plt.rcParams.update({"font.size": 10, "text.color": INK, "axes.labelcolor": INK2})
+
+    # 1. macro-F1 per method with bootstrap CI (one series -> no legend; title names it)
+    s = pd.DataFrame(summary)
+    s = s[s.method.isin(METHODS + ["TP"])].iloc[::-1]
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    y = np.arange(len(s))
+    ax.barh(y, s.macro_f1, height=0.45, color=CAT[0])
+    lo = s.macro_f1 - s.macro_f1_ci.str[0]
+    hi = s.macro_f1_ci.str[1] - s.macro_f1
+    ax.errorbar(s.macro_f1, y, xerr=[lo, hi], fmt="none", ecolor=INK2, elinewidth=1.2, capsize=3)
+    for yi, v in zip(y, s.macro_f1):
+        ax.text(0.01, yi, f"{v:.2f}", va="center", ha="left", color="#ffffff", fontsize=9, fontweight="bold")
+    ax.axvline(1 / 3, color=AXIS, linestyle="--", linewidth=1)
+    ax.set_ylim(-1.0, len(s) - 0.5)
+    ax.text(1 / 3, -0.8, " always 'relevant' = 0.33", color=INK2, fontsize=8, va="center")
+    ax.set_yticks(y, [METHOD_NAMES[m] for m in s.method])
+    ax.set_xlim(0, 1)
+    ax.set_xlabel("macro-F1 (95% bootstrap CI over items)")
+    ax.set_title("Relevance classification on misleading charts: macro-F1", loc="left", fontsize=11)
+    _style(ax)
+    fig.tight_layout()
+    fig.savefig(os.path.join(fig_dir, "01_macro_f1.png"), dpi=160)
+    plt.close(fig)
+
+    # 2. accuracy heatmap misleader x method (sequential one-hue ramp, n in every cell)
+    w = strat[strat.method.isin(METHODS)].pivot_table(index="misleader", columns="method", values="accuracy")
+    n = strat[strat.method == "M1"].set_index("misleader").n
+    fig, ax = plt.subplots(figsize=(7, 5))
+    im = ax.imshow(w.to_numpy(), cmap=ListedColormap(SEQ), vmin=0, vmax=1, aspect="auto")
+    for i in range(w.shape[0]):
+        for j in range(w.shape[1]):
+            v = w.iat[i, j]
+            if not np.isnan(v):
+                ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=8,
+                        color="#ffffff" if v >= 0.45 else INK)
+    ax.set_xticks(range(w.shape[1]), w.columns)
+    ax.set_yticks(range(w.shape[0]), [f"{m} (n={n.get(m, 0)})" for m in w.index])
+    ax.set_title("Accuracy by misleader (descriptive; PoC cells are small)", loc="left", fontsize=11)
+    cb = fig.colorbar(im, ax=ax, fraction=0.04)
+    cb.outline.set_visible(False)
+    cb.set_label("accuracy", color=INK2)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.tick_params(colors=INK2, labelsize=9, length=0)
+    fig.tight_layout()
+    fig.savefig(os.path.join(fig_dir, "02_accuracy_by_misleader.png"), dpi=160)
+    plt.close(fig)
+
+    # 3. committee outcome distribution (stacked, 2px surface gaps, counts printed, legend)
+    if len(dist):
+        d = dist.reset_index()
+        d["row"] = d.model + " / " + d.label
+        d = d.iloc[::-1]
+        tot = d[OUTCOMES].sum(axis=1)
+        fig, ax = plt.subplots(figsize=(7, 3.6))
+        left = np.zeros(len(d))
+        for k, o in enumerate(OUTCOMES):
+            v = (d[o] / tot).to_numpy()
+            ax.barh(range(len(d)), v, left=left, height=0.55, color=CAT[k], edgecolor="#ffffff", linewidth=2, label=o)
+            for i, (vi, ci) in enumerate(zip(v, d[o])):
+                if vi > 0.07:
+                    ax.text(left[i] + vi / 2, i, str(ci), ha="center", va="center", fontsize=8,
+                            color="#0b0b0b" if CAT[k] == "#f2a600" else "#ffffff")
+            left += v
+        ax.set_yticks(range(len(d)), d.row)
+        ax.set_xlim(0, 1)
+        ax.set_xlabel("share of questions (clean chart, misleading chart: C = correct, I = incorrect)")
+        ax.set_title("Committee QA outcomes by model and human label", loc="left", fontsize=11)
+        ax.legend(ncol=4, frameon=False, loc="upper left", bbox_to_anchor=(0, -0.22), fontsize=9)
+        _style(ax)
+        fig.tight_layout()
+        fig.savefig(os.path.join(fig_dir, "03_committee_outcomes.png"), dpi=160)
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------- report
+def md(df, floatfmt=".3f", index=False):
+    if df is None or len(df) == 0:
+        return "_(empty)_\n"
+    return df.to_markdown(index=index, floatfmt=floatfmt) + "\n"
+
+
+def error_gallery(preds, raw_by_id, k=2):
+    lines = []
+    for m in ["M0", "M1", "M2", "M3"]:
+        g = preds[preds.method == m]
+        for (tr, pr), cell in g.groupby(["truth", "pred"]):
+            if tr == pr:
+                continue
+            lines.append(f"**{m}: human = {tr}, predicted = {pr}** ({len(cell)} questions)\n")
+            for _, r in cell.head(k).iterrows():
+                q = raw_by_id.get((r.sample_id, r.label), {})
+                lines.append(f"- `{r.sample_id}` {r.misleader} / {r.question_class}: *{q.get('question', '')}*"
+                             f" — gold `{q.get('gold', '')}`")
+            lines.append("")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", required=True)
+    a = ap.parse_args()
+    cfg = load_config()
+    run = a.run_dir
+    gd, md_dir = os.path.join(run, "graded"), os.path.join(run, "metrics")
+    os.makedirs(md_dir, exist_ok=True)
+    preds = pd.read_csv(os.path.join(gd, "predictions.csv"), dtype={"named_true_misleader": object})
+    preds["named_true_misleader"] = preds.named_true_misleader.map(
+        {"True": 1.0, "False": 0.0, True: 1.0, False: 0.0})
+    qa = pd.read_csv(os.path.join(gd, "qa.csv"))
+    oc = pd.read_csv(os.path.join(gd, "outcomes.csv"))
+    manifest = json.load(open(os.path.join(run, "manifest.json")))
+    status = json.load(open(os.path.join(run, "run_status.json"))) if os.path.exists(
+        os.path.join(run, "run_status.json")) else {}
+
+    tp = type_prior(preds)
+    allp = pd.concat([preds, tp], ignore_index=True)
+
+    # 1-2. per-method metrics with CIs, confusion matrices
+    summary = []
+    for m in METHODS + ["TP"]:
+        g = allp[allp.method == m]
+        if len(g):
+            summary.append(dict(method=m, name=METHOD_NAMES[m], **metrics(g), **bootstrap(g, cfg)))
+    sm = pd.DataFrame(summary)
+    sm.to_csv(os.path.join(md_dir, "rq1_summary.csv"), index=False)
+    conf = allp.groupby(["method", "truth", "pred"]).size().unstack(fill_value=0)
+    conf.to_csv(os.path.join(md_dir, "rq1_confusion.csv"))
+    items = []
+    for (m, sid), g in preds.groupby(["method", "sample_id"]):
+        ok = g.set_index("label").apply(lambda r: r.pred == r.truth, axis=1)
+        items.append(dict(method=m, outcome="both right" if ok.all() else "only relevant right" if ok.get("affected", False)
+                     else "only irrelevant right" if ok.get("unaffected", False) else "both wrong"))
+    item_tab = pd.DataFrame(items).groupby(["method", "outcome"]).size().unstack(fill_value=0)
+    item_tab.to_csv(os.path.join(md_dir, "rq1_item_outcomes.csv"))
+
+    # 3. McNemar (best question-aware single-VLM method vs committee)
+    best = sm[sm.method.isin(["M1", "M2", "M3"])].sort_values("macro_f1").method.iloc[-1] if len(sm) else "M1"
+    mc = mcnemar_tests(preds, best)
+    mc.to_csv(os.path.join(md_dir, "rq1_mcnemar.csv"), index=False)
+    # 4. method overlap
+    agree, correct, hard = method_agreement(preds)
+    agree.to_csv(os.path.join(md_dir, "method_agreement.csv"), index=False)
+    correct.astype(int).to_csv(os.path.join(md_dir, "correct_by_method.csv"))
+    # 6, 13. strata
+    s_mis, s_cls = stratified(allp, "misleader"), stratified(allp, "question_class")
+    s_mis.to_csv(os.path.join(md_dir, "rq3_by_misleader.csv"), index=False)
+    s_cls.to_csv(os.path.join(md_dir, "rq3_by_question_class.csv"), index=False)
+    voi = value_of_information(s_mis)
+    voi.to_csv(os.path.join(md_dir, "value_of_information.csv"), index=False)
+    # 7. diagnosis
+    diag, det = diagnosis(preds)
+    diag.to_csv(os.path.join(md_dir, "diagnosis.csv"), index=False)
+    det.to_csv(os.path.join(md_dir, "m0_detection_by_misleader.csv"), index=False)
+    # 8, 9, 12. committee
+    dist, pattern, dissent, flip, qacc, targeted, common = committee_analyses(oc, preds, qa)
+    dist.to_csv(os.path.join(md_dir, "committee_outcomes.csv"))
+    pattern.to_csv(os.path.join(md_dir, "committee_vote_patterns.csv"), index=False)
+    flip.to_csv(os.path.join(md_dir, "flip_rate_by_misleader.csv"), index=False)
+    qacc.to_csv(os.path.join(md_dir, "qa_accuracy.csv"))
+    targeted.to_csv(os.path.join(md_dir, "targeted_deception.csv"))
+    # 10-11. RQ2
+    r2 = rq2(preds, oc)
+    r2.to_csv(os.path.join(md_dir, "rq2_relevance_vs_flip.csv"), index=False)
+    # 14. question form
+    q = preds[preds.method == "M1"].merge(qa[["sample_id", "label", "question"]].drop_duplicates(), on=["sample_id", "label"])
+    q["n_words"] = q.question.str.split().str.len()
+    qlen = q.groupby("label").n_words.describe()
+    len_auc = roc_auc_score((q.label == "affected").astype(int), q.n_words)
+    cls_mix = pd.crosstab(q.question_class, q.label)
+    # 15. judge vs deterministic grader
+    jd = qa[qa.judge_correct.notna()]
+    judge_stats = dict(n=int(len(jd)), agreement=float((jd.judge_correct.astype(bool) == jd.det_correct.astype(bool)).mean()) if len(jd) else np.nan,
+                       kappa=float(cohen_kappa_score(jd.judge_correct.astype(bool), jd.det_correct.astype(bool))) if len(jd) else np.nan,
+                       judge_unparsed=int(qa.judge_correct.isna().sum()))
+    for f in sorted(glob.glob(os.path.join(run, "raw", "*_check.jsonl"))):
+        rows = read_jsonl(f)
+        from grade import parse_judge
+        ok = [parse_judge(r["output"]) == (r["expected"] == "CORRECT") for r in rows]
+        judge_stats[f"{os.path.basename(f)[:-6]}_accuracy_on_hand_labelled"] = float(np.mean(ok)) if ok else np.nan
+    disagree = jd[jd.judge_correct.astype(bool) != jd.det_correct.astype(bool)][
+        ["model", "set", "question", "gold", "answer", "judge_correct", "det_correct"]]
+    disagree.to_csv(os.path.join(md_dir, "judge_vs_deterministic_disagreements.csv"), index=False)
+    # 19. cost
+    cost, cost_m = cost_table(run, summary)
+    cost.to_csv(os.path.join(md_dir, "cost_by_model.csv"), index=False)
+    cost_m.to_csv(os.path.join(md_dir, "cost_by_method.csv"), index=False)
+
+    figures(run, summary, s_mis, dist)
+    write_json(os.path.join(md_dir, "summary.json"), dict(
+        rq1=summary, mcnemar=mc.to_dict("records"), rq2=r2.to_dict("records"), judge=judge_stats,
+        common_mode=common, hard_core=[list(h) for h in hard], question_length_auc=len_auc))
+
+    # ---------------------------------------------------------------- REPORT.md
+    reqs = {(r["sample_id"], r["label"]): r for r in read_jsonl(os.path.join(run, "requests", "qwen.jsonl"))
+            if r["method"] == "m1_plain"}
+    mock = manifest.get("backend") == "mock"
+    show = ["method", "name", "n", "macro_f1", "macro_f1_ci", "accuracy", "accuracy_ci", "mcc", "pair_accuracy",
+            "pair_accuracy_ci", "predicted_relevant_rate", "coverage", "parse_error_rate", "macro_f1_covered_only"]
+    smd = sm[show].copy()
+    for c in ["macro_f1_ci", "accuracy_ci", "pair_accuracy_ci"]:
+        smd[c] = smd[c].apply(lambda v: f"[{v[0]:.2f}, {v[1]:.2f}]")
+    rep = [f"# PoC results — run `{manifest['run_id']}`\n"]
+    if mock:
+        rep.append("> **MOCK RUN.** Outputs come from the deterministic mock backend, not from models. "
+                   "The numbers below only show that the pipeline works; they mean nothing.\n")
+    rep += [
+        "## Setup\n",
+        f"- Data: `{manifest['qa_csv']}` (sha256 `{manifest['qa_csv_sha256'][:16]}…`), "
+        f"{manifest['n_items']} items / {manifest['n_questions']} questions (1 relevant + 1 irrelevant per item), test split.",
+        f"- Git commit: `{manifest.get('git_commit')}`; seed {manifest['seed']}; bootstrap "
+        f"{cfg['bootstrap']['resamples']} item resamples; greedy decoding (temperature 0).",
+        f"- Calls: {json.dumps(manifest.get('calls'))}; run status: "
+        f"{json.dumps({k: (v['done'], v['expected'], v['complete']) for k, v in status.items()})}",
+        "- Methods: M0–M3 = Qwen2.5-VL-32B (AWQ) on the misleading chart; M4 = committee "
+        "(Qwen2.5-VL-32B, InternVL3-38B, Kimi-VL-A3B) answering on both charts, graded by the LLM judge "
+        f"({cfg['models']['judge']['repo']}) "
+        "(≥2 CI → relevant, ≥2 CC → irrelevant, otherwise undetermined = error).\n",
+        "## RQ1 — relevance classification (human ground truth)\n", md(smd),
+        "TP = type-prior baseline (majority label of the question class, leave-one-item-out; C4).\n",
+        "![macro-F1](figures/01_macro_f1.png)\n",
+        "### Confusion matrices\n", md(conf, index=True),
+        "### Item-level outcomes (both questions of an item)\n", md(item_tab, index=True),
+        "### McNemar tests (exact, Holm-corrected)\n", md(mc),
+        "### Method agreement (Cohen's κ)\n", md(agree),
+        f"Questions no method classifies correctly (hard core): {len(hard)}\n",
+        "## RQ2 — predicted relevance vs observed answer flips\n",
+        "Flip = correct on the clean chart, incorrect on the misleading chart; restricted to clean-correct answers. "
+        "`self` = Qwen's own flips, `peer` = another committee member, `majority` = M4 decision.\n", md(r2),
+        "## Committee QA\n", "QA accuracy (share correct) by model, human label and chart:\n", md(qacc, index=True),
+        "![committee](figures/03_committee_outcomes.png)\n",
+        md(dist, index=True), "Vote patterns (number of members with CI / CC):\n", md(pattern),
+        "Dissent rate against a decided majority:\n", md(dissent, index=True),
+        "Targeted deception (wrong misleading-chart answer equals the AttackViz misleading answer), affected questions:\n",
+        md(targeted, index=True), f"Common-mode failures: {json.dumps(common)}\n",
+        "## RQ3 — by misleader and question class (descriptive only at PoC size)\n",
+        "![heatmap](figures/02_accuracy_by_misleader.png)\n",
+        "Value of information (accuracy difference vs M1):\n", md(voi),
+        "Accuracy by question class:\n", md(s_cls.pivot_table(index="question_class", columns="method", values="accuracy"), index=True),
+        "## Diagnosis (detection vs relevance reasoning)\n", md(diag), "M0 detection by misleader:\n", md(det),
+        "## Question form check (C4)\n", "Question-class mix by label:\n", md(cls_mix, index=True),
+        f"Question length (words) by label:\n\n{md(qlen, index=True)}\nAUC of length for predicting 'relevant': {len_auc:.3f}\n",
+        "## Grading check (C8)\n",
+        f"Judge vs deterministic grader: {json.dumps(judge_stats)}. Disagreements: "
+        "`metrics/judge_vs_deterministic_disagreements.csv`. Human validation sample (to be graded by a person): "
+        "`graded/human_validation_sample.csv`.\n", md(disagree.head(10)),
+        "## Runtime and memory (measured)\n", md(cost), md(cost_m),
+        "GPU-seconds = generation wall-clock × number of GPUs; peak VRAM = maximum of `nvidia-smi` samples (1 s) per GPU. "
+        "vLLM pre-allocates `gpu_memory_utilization` of each GPU, so peak VRAM reflects the reservation, not the minimum need. "
+        "Training time is zero (zero-shot).\n",
+        "## Error gallery (misclassified examples)\n", error_gallery(preds, reqs),
+        "## PoC limitations\n",
+        "- 68 items (32 of 100 annotated items dropped in annotation); RQ3 strata are 3–8 items and descriptive only.\n"
+        "- Single run per method: no clean-chart control set, no noise-floor repeat, no prompt sweep.\n"
+        "- Models run 4-bit (AWQ) or with CPU weight offload in fp16 on 2× T4, not in bf16 as in AttackViz.\n"
+        "- Judge is Phi-4 instead of the planned Gemma-3-27B (vLLM refuses Gemma-3 in fp16; T4 has no bf16).\n"
+        "- Relevant questions were selected by AttackViz because these committee models flipped on them (circularity, C1): "
+        "M4's recall on relevant questions is a replication check, not performance.\n"
+        "- The LLM judge is not yet validated against human grades.\n",
+    ]
+    with open(os.path.join(run, "REPORT.md"), "w") as f:
+        f.write("\n".join(rep))
+    print(sm[["method", "macro_f1", "accuracy", "pair_accuracy", "coverage"]].to_string(index=False))
+    print("report:", os.path.join(run, "REPORT.md"))
+
+
+if __name__ == "__main__":
+    main()
