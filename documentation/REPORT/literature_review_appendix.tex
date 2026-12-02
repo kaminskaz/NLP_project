@@ -121,11 +121,12 @@ VisDeception: approximately 800 normal and 800
 misleading charts across eight manipulation types;
 paired evaluation using the Wilcoxon signed-rank test. &
 10 VLMs (5 closed-source, 5 open-source). &
-% >>> FB 1: truncated axes 7/10 (paper text and Table 2); continuous encodings corrected to 9/10 by the team
+% >>> FB 1: counts re-checked against the paper text (arXiv:2508.09716, Section 3) on 2 Dec 2026
 Significant effects ($p<0.05$) were observed for
 inverted axes (10/10 models), aspect-ratio distortions
-(9/10), inappropriate continuous encodings (9/10)
-and truncated axes (7/10). Distorted projections
+(9/10) and truncated axes (7/10); inappropriate
+continuous encodings showed moderate effects (no count
+given in the text). Distorted projections
 and inappropriate categorical encodings affected
 only 3/10 models each, indicating that susceptibility
 varies substantially across manipulation types. \\
@@ -166,7 +167,7 @@ achieved F1 scores of 0.79 (GPT-4),
 Introduces real-world and synthetic flaw-detection benchmarks. Compares zero-shot VLMs, a rule-based linter and classifiers supplied with extracted axis metadata. &
 Misviz 2,604 charts: dev 5\%, val 15\%, test 80\%. Misviz-synth 57,665: train-large 80.1\%, train-small 9.6\%, dev 3.1\%, val 3.2\%, test 4.1\%. &
 GPT-4.1, o3, Gemini 2.5 Flash Lite, Qwen2.5-VL, InternVL3, DePlot and classifiers. &
-Misviz test: GPT-o3 multi-label F1 80.0\%, EM 58.8\%. Synthetic test: image-plus-axis classifier F1 65.2\%, EM 69.5\%. \\
+Misviz test: o3 binary misleading-vs-not macro-F1 80.0\%, misleader exact match 58.8\%. Synthetic test: image-plus-axis classifier F1 65.2\%, EM 69.5\%. \\
 \addlinespace[3pt]
 7.~\cite{tisha2026reasoning} &
 Introduces a three-stage workflow for chart extraction,
@@ -284,6 +285,12 @@ Compares the deceptive potential of several common design tactics in one human s
 329 participants in four treatments; bar, line, pie and bubble charts; truncated axes, 3-D exaggeration and arbitrary sizing. &
 Human &
 Deceptive designs caused misinterpretation for every graph type compared with control charts; exaggerated titles had no significant effect. \\
+\addlinespace[3pt]
+23.~\cite{lee2017vlat} &
+Develops VLAT, a visualization literacy test for non-experts, following psychometric test development (blueprint, items, content validity, tryout, item selection, reliability). Its items are the basis of later MLLM literacy studies (rows 15, 19). &
+12 data visualizations and 53 multiple-choice items covering eight tasks; content validity rated by five experts; tryout on 191 test takers. &
+Human &
+Mean content validity ratio 0.66; reliability $\omega = 0.76$. \\
 \addlinespace[3pt]
 \end{longtable}
 \endgroup
