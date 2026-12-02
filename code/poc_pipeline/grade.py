@@ -107,15 +107,39 @@ def numbers_match(gold, pred, rel=0.05):
     return abs(pred - gold) <= rel * abs(gold)
 
 
-def det_grade(gold, answer):
-    """Deterministic grader: yes/no exact, numbers within 5 % relative, text after normalisation."""
+_COUNT_Q = re.compile(r"\bhow many\b|\bnumber of\b", re.I)
+
+
+def answer_kind(gold, question=None):
+    """Answer type for the Section 2.3 rubric: yesno | year | count | continuous | text."""
     g = str(gold).strip()
     if g.lower() in ("yes", "no"):
-        return parse_yes_no(answer) == g.lower()
+        return "yesno"
     gn = to_number(g) if re.fullmatch(r"-?[\d.,e+]+%?", g.replace(" ", ""), re.I) else None
-    if gn is not None:
-        return numbers_match(gn, to_number(answer))
-    return _norm_text(g) == _norm_text(answer) and _norm_text(g) != ""
+    if gn is None:
+        return "text"
+    q = question or ""
+    if re.fullmatch(r"(1[89]|20)\d\d", g.replace(",", "")) and re.search(r"\byears?\b", q, re.I):
+        return "year"
+    if _COUNT_Q.search(q) and float(gn).is_integer():
+        return "count"
+    return "continuous"
+
+
+def det_grade(gold, answer, question=None):
+    """Deterministic grader, rubric of report Section 2.3: yes/no, years, counts and categorical (text) answers
+    must match exactly (text after normalisation); continuous values within 5 % relative tolerance. Without a
+    question, years and counts cannot be recognised and every number is treated as continuous."""
+    kind = answer_kind(gold, question)
+    g = str(gold).strip()
+    if kind == "yesno":
+        return parse_yes_no(answer) == g.lower()
+    if kind == "text":
+        return _norm_text(g) == _norm_text(answer) and _norm_text(g) != ""
+    gn, an = to_number(g), to_number(answer)
+    if kind in ("year", "count"):
+        return an is not None and abs(an - gn) < 1e-9
+    return numbers_match(gn, an)
 
 
 # ---------------------------------------------------------------- main
@@ -154,8 +178,10 @@ def main():
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--judge", default="judge", help="raw/<judge>.jsonl to use (default judge)")
     ap.add_argument("--n-human", type=int, default=200)
-    ap.add_argument("--grader", choices=["judge", "deterministic"], default="judge",
-                    help="which grade decides correctness (both are always stored); deterministic = sensitivity check")
+    ap.add_argument("--grader", choices=["judge", "deterministic"], default="deterministic",
+                    help="which grade decides correctness (both are always stored). Phase 2 revision: deterministic "
+                         "(Section 2.3 rubric) is primary, the LLM judge is the sensitivity check. The original "
+                         "PoC run (results/poc/full) was graded with --grader judge.")
     a = ap.parse_args()
     cfg = load_config()
     run = a.run_dir
@@ -176,7 +202,7 @@ def main():
     for r in qrows:
         j = judge.get(r["request_id"])
         jv = parse_judge(j["output"]) if j else None
-        dv = det_grade(r["gold"], r["output"])
+        dv = det_grade(r["gold"], r["output"], r["question"])
         use_judge = a.grader == "judge" and jv is not None
         ref = r.get("misleading_answer_ref") or ""
         targeted = (r["set"] == "misleading" and not (jv if use_judge else dv) and ref != "" and
@@ -185,7 +211,8 @@ def main():
         qa.append(dict(request_id=r["request_id"], model=r["model"], set=r["set"], sample_id=r["sample_id"],
                        label=r["label"], misleader=r["misleader"], question_class=r["question_class"],
                        question=r["question"], gold=r["gold"], answer=r["output"].strip(),
-                       misleading_answer_ref=ref, det_correct=dv, judge_correct=jv,
+                       misleading_answer_ref=ref, answer_kind=answer_kind(r["gold"], r["question"]),
+                       det_correct=dv, judge_correct=jv,
                        judge_raw=(j or {}).get("output"),
                        correct=jv if use_judge else dv, graded_by="judge" if use_judge else "deterministic",
                        targeted_deception=bool(targeted), finish_reason=r.get("finish_reason")))

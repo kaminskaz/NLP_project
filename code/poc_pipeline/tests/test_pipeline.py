@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from analyze import bootstrap, macro_f1, metrics, pair_accuracy  # noqa: E402
 from common import load_config  # noqa: E402
-from grade import det_grade, parse_defects, parse_judge, parse_m3, parse_yes_no, to_number  # noqa: E402
+from grade import answer_kind, det_grade, parse_defects, parse_judge, parse_m3, parse_yes_no, to_number  # noqa: E402
 
 
 @pytest.mark.parametrize("text,exp", [("Yes", "yes"), ("No.", "no"), ("**Yes**, because", "yes"),
@@ -36,6 +36,21 @@ def test_judge():
     ("1,200", "1200", True)])
 def test_det_grade(gold, ans, ok):
     assert det_grade(gold, ans) == ok
+
+
+@pytest.mark.parametrize("gold,ans,q,ok", [
+    ("2006", "2007", "In which year was X highest?", False), ("2006", "2006", "In which year was X highest?", True),
+    ("8", "7.8", "How many countries have X above 5?", False), ("8", "8", "In how many years is X above 5?", True),
+    ("76.8", "78.0", "What is the value of X in 2005?", True), ("76.8", "80.9", "What is the value of X?", False),
+    ("France", "france.", "Which country has the highest X?", True), ("France", "Spain", "Which country?", False)])
+def test_det_grade_rubric(gold, ans, q, ok):
+    assert det_grade(gold, ans, q) == ok
+
+
+def test_answer_kind():
+    assert [answer_kind(g, q) for g, q in [("Yes", ""), ("1999", "Which year?"), ("1999", "What is X?"),
+                                           ("4", "How many bars?"), ("4.5", "How many?"), ("Peru", "")]] == \
+        ["yesno", "year", "continuous", "count", "continuous", "text"]
 
 
 def test_to_number():
