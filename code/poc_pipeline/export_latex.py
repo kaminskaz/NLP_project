@@ -342,22 +342,22 @@ def main():
         rows = []
         for m in ["M0", "M1", "M2", "M3"]:
             cells = [pct(c22.get((m, ch, t))) for ch in ["misleading", "original"] for t in ["relevant", "irrelevant"]]
-            rows.append([METHOD_NAMES[m]] + cells + [pct(fr.loc[(m, "spec-clean"), "flag_rate"]), f2(rq1[m]["macro_f1"])])
+            rows.append([m] + cells + [pct(fr.loc[(m, "spec-clean"), "flag_rate"]), f2(rq1[m]["macro_f1"])])
             N[f"origFlag{m}"] = pct(fr.loc[(m, "all"), "flag_rate"])
             N[f"origFlagClean{m}"] = pct(fr.loc[(m, "spec-clean"), "flag_rate"])
             for ch, kc in [("misleading", "Mis"), ("original", "Orig")]:
                 for t, kt_ in [("relevant", "Rel"), ("irrelevant", "Irr")]:
                     N[f"ctl{m}{kc}{kt_}"] = pct(c22.get((m, ch, t)))
         rows.append("MID")
-        for key, name in [("m2_text_only", "M2-T text only (no chart)"), ("m2_wrong", "M2-wrong (wrong defect)")]:
+        for key, name in [("m2_text_only", "M2-T"), ("m2_wrong", "M2-wrong")]:
             r = X.get(key)
             if r:
                 rows.append([name, pct(r["recall_relevant"]), pct(1 - r["recall_irrelevant"]), "--", "--", "--",
                              f2(r["macro_f1"])])
-        (out / "tab_controls.tex").write_text(tabular(
-            "@{}lcccccc@{}",
-            [b("Method"), b("Misl./rel."), b("Misl./irr."), b("Orig./rel."), b("Orig./irr."),
-             b("Orig., spec-clean"), b("F1 (misl.)")], rows))
+        t = tabular("@{}lcccccc@{}", [b("Method"), "rel.", "irr.", "rel.", "irr.", "clean", b("F1")], rows)
+        t = t.replace("\\toprule\n", "\\toprule\n & \\multicolumn{2}{c}{\\textbf{Misleading}} & "
+                      "\\multicolumn{3}{c}{\\textbf{Original}} & \\\\\n\\cmidrule(lr){2-3}\\cmidrule(lr){4-6}\n", 1)
+        (out / "tab_controls.tex").write_text(t)
         N["mzeroOrigFlags"] = X["m0_original_flags"]
         N["mzeroOrigFlagsTarget"] = X["m0_original_flags_target"]
         for key, k in [("m2_text_only", "MtwoT"), ("m2_wrong", "MtwoW")]:
