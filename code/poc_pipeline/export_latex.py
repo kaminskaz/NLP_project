@@ -1,17 +1,18 @@
-"""Export the PoC results of one run as LaTeX tables, number macros and figures for the Phase 2 report.
+"""Export every PoC result used in the Phase 2 report as LaTeX tables and number macros.
 
-    python export_latex.py --run-dir ../../results/poc/full --out ../../documentation/REPORT/poc
+    python export_latex.py        # defaults below; writes documentation/REPORT/generated/
 
-Grading sensitivity check (optional, --det-run): re-grade a copy of the run with the deterministic grader,
-    cp -R ../../results/poc/full ../../results/poc/full_detgrade
-    python grade.py --run-dir ../../results/poc/full_detgrade --grader deterministic
-    python analyze.py --run-dir ../../results/poc/full_detgrade
-    python export_latex.py --det-run ../../results/poc/full_detgrade
-
-Writes into --out (all generated, do not edit by hand):
-    poc_numbers.tex      \\pocdef{key}{value} lines, printed in the report with \\poc{key}
-    tab_*.tex            tabular environments (no float), \\input by the report
-    fig_*.png            figures copied from the run, plus the example item's two charts
+Inputs (all stored in the repository):
+    --run-dir    results/poc/full_regrade   PoC run graded with the deterministic rubric (primary)
+    --judge-run  results/poc/full           the original run graded with the Phi-4 judge (sensitivity check)
+    --extra-run  results/phase2_extra/run   Phase 2 extra runs (controls, M2-T, M2-wrong, committee repeat)
+    --audit      results/phase2_extra/original_chart_audit.csv
+Outputs (generated, do not edit by hand):
+    results_macros.tex   \\pocdef{key}{value} lines; the report prints them with \\poc{key}
+    results_macros.json  the same numbers, for checking
+    tab_*.tex            tabular environments (no float), \\input by the report via \\pocinput{tab_*}
+    fig_example_*.png    the example item's two charts
+Run order: grade.py, analyze.py --extra-run, phase2_extra/analyze_extra.py, then this script (code/README.md).
 """
 import argparse
 import json
@@ -23,15 +24,15 @@ import pandas as pd
 from common import REPO as _REPO
 
 REPO = Path(_REPO)
-
 METHOD_NAMES = {
-    "B1": "B1 always relevant", "TP": "TP question-type prior", "M0": "M0 detection-only",
-    "M1": "M1 plain", "M2": "M2 defect-aware", "M3": "M3 CoT", "M4": "M4 committee",
+    "B1": "B1 always relevant", "TP": "TP question-type prior", "B2": "B2 metadata LR", "B3": "B3 question-only LR",
+    "M0": "M0 detection-only", "M1": "M1 plain", "M2": "M2 defect-aware", "M3": "M3 defect-menu CoT",
+    "M2T": "M2-T text only", "M4": "M4 committee$^\\dagger$",
 }
 MODEL_NAMES = {"qwen": "Qwen2.5-VL-32B (AWQ)", "internvl": "InternVL3-38B (AWQ)",
                "kimi": "Kimi-VL-A3B (fp16)", "judge": "Phi-4 judge (fp16)"}
-METHOD_ROWS = {"m0_detect": "M0 detection", "m1_plain": "M1 plain", "m2_defect_aware": "M2 defect-aware",
-               "m3_cot": "M3 CoT", "qa": "QA, both charts", "judge": "Grading"}
+METHOD_ROWS = {"m0_detect": "M0", "m1_plain": "M1", "m2_defect_aware": "M2", "m3_cot": "M3", "qa": "QA, both charts",
+               "judge": "Grading", "m2_text_only": "M2-T", "m2_wrong": "M2-wrong"}
 MISLEADER_NAMES = {
     "3d": "3D", "dual_axis": "Dual axis", "inappropriate_axis_range": "Axis range",
     "inappropriate_item_order": "Item order", "inappropriate_use_of_line": "Line chart",
@@ -39,8 +40,14 @@ MISLEADER_NAMES = {
     "ineffective_color_scheme": "Colour scheme", "inverted_axis": "Inverted axis",
     "misrepresentation": "Misrepresentation", "truncated_axis": "Truncated axis",
 }
-QCLASS_NAMES = {"data_retrieval": "retrieval", "min_max": "min/max", "comparison": "comparison",
+QCLASS_NAMES = {"data_retrieval": "retrieval$^\\ast$", "min_max": "min/max", "comparison": "comparison",
                 "arithmetic": "arithmetic", "compound": "compound"}
+FEATURE_NAMES = {"log_scale": "log-scale axis", "axis_not_zero": "bar axis not from zero",
+                 "axis_range_wide": "axis $>2\\times$ data extent", "inverted_axis": "inverted axis",
+                 "dual_axis": "dual axis", "three_d": "3D effect", "stacked": "stacked bars",
+                 "item_order": "categories out of order", "line_categorical": "line over categories",
+                 "similar_colours": "similar series colours", "scaling_factors": "scaled values",
+                 "hidden_axis": "value axis hidden"}
 EXAMPLE_ITEM = "q0000"
 
 
@@ -52,92 +59,141 @@ def tex(s):
     return s
 
 
+def _minus(s):
+    return s.replace("-", "$-$")
+
+
 def f2(x):
-    return f"{x:.2f}"
+    return "--" if x is None or pd.isna(x) else _minus(f"{x:.2f}")
+
+
+def pct(x, d=0):
+    return "--" if x is None or pd.isna(x) else f"{100 * x:.{d}f}"
 
 
 def ci(c):
-    return f"[{c[0]:.2f}, {c[1]:.2f}]"
+    return _minus(f"[{c[0]:.2f}, {c[1]:.2f}]")
 
 
-def tabular(spec, header, rows, note=None):
-    out = [f"\\begin{{tabular}}{{{spec}}}", "\\toprule", " & ".join(header) + " \\\\", "\\midrule"]
+def sgn(x):
+    return _minus(f"{x:+.2f}")
+
+
+def pval(p):
+    return "$<$0.001" if p < 0.001 else f"{p:.3f}"
+
+
+def tabular(spec, header, rows, env="tabular", width=None):
+    head = f"\\begin{{{env}}}{{{width}}}{{{spec}}}" if width else f"\\begin{{{env}}}{{{spec}}}"
+    out = [head, "\\toprule", " & ".join(header) + " \\\\", "\\midrule"]
     for r in rows:
         out.append("\\midrule" if r == "MID" else " & ".join(str(c) for c in r) + " \\\\")
-    out.append("\\bottomrule")
-    out.append("\\end{tabular}")
-    if note:
-        out.append(note)
+    out += ["\\bottomrule", f"\\end{{{env}}}"]
     return "% generated by code/poc_pipeline/export_latex.py -- do not edit by hand\n" + "\n".join(out) + "\n"
+
+
+def b(s):
+    return f"\\textbf{{{s}}}"
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run-dir", default=str(REPO / "results/poc/full"))
-    ap.add_argument("--out", default=str(REPO / "documentation/REPORT/poc"))
-    ap.add_argument("--det-run", default=None,
-                    help="copy of the run re-graded with grade.py --grader deterministic and re-analysed "
-                         "(sensitivity check; optional)")
-    ap.add_argument("--judge-check-run", default=str(REPO / "results/poc/smoke_v3/_kaggle/smoke"),
-                    help="smoke run whose raw/judge_check.jsonl holds the judge's answers on judge_check.csv")
+    ap.add_argument("--run-dir", default=str(REPO / "results/poc/full_regrade"))
+    ap.add_argument("--judge-run", default=str(REPO / "results/poc/full"))
+    ap.add_argument("--extra-run", default=str(REPO / "results/phase2_extra/run"))
+    ap.add_argument("--audit", default=str(REPO / "results/phase2_extra/original_chart_audit.csv"))
+    ap.add_argument("--reconcile", default=str(REPO / "results/phase2_extra/reconcile.json"))
+    ap.add_argument("--judge-check-run", default=str(REPO / "results/poc/smoke_v3/_kaggle/smoke"))
+    ap.add_argument("--out", default=str(REPO / "documentation/REPORT/generated"))
     args = ap.parse_args()
-    run, out = Path(args.run_dir), Path(args.out)
+    run, out, jrun, xrun = Path(args.run_dir), Path(args.out), Path(args.judge_run), Path(args.extra_run)
     out.mkdir(parents=True, exist_ok=True)
     met = run / "metrics"
     S = json.loads((met / "summary.json").read_text())
     man = json.loads((run / "manifest.json").read_text())
-    N = {}  # number macros
+    X = json.loads((xrun / "metrics/extra_summary.json").read_text()) if (xrun / "metrics/extra_summary.json").exists() else {}
+    if X.get("backend") == "mock":
+        X = {}                                    # never export mock numbers
+    N = {}
 
-    # ------------------------------------------------------------ RQ1
+    def put(prefix, r):
+        N[f"f1{prefix}"] = f2(r["macro_f1"])
+        N[f"f1ci{prefix}"] = ci(r["macro_f1_ci"])
+        N[f"acc{prefix}"] = f2(r["accuracy"])
+        N[f"pair{prefix}"] = f2(r["pair_accuracy"])
+        N[f"mcc{prefix}"] = f2(r["mcc"])
+        N[f"predrel{prefix}"] = pct(r["predicted_relevant_rate"])
+        N[f"recRel{prefix}"] = f2(r["recall_relevant"])
+        N[f"recIrr{prefix}"] = f2(r["recall_irrelevant"])
+
+    # ------------------------------------------------------------ RQ1 (Table 6)
     rq1 = {r["method"]: r for r in S["rq1"]}
     n_q = rq1["M1"]["n"]
-    N.update(nQuestions=n_q, nItems=n_q // 2, commit=man["git_commit"][:7])
-    rows = [[METHOD_NAMES["B1"], "0.33", "--", "0.50", "0.00", "0.00", "--", "1.00", "1.00"]]
-    for m in ["TP", "M0", "M1", "M2", "M3", "M4"]:
+    N.update(nQuestions=n_q, nItems=n_q // 2, grader=S.get("grader"))
+    rows = []
+
+    def row(m):
         r = rq1[m]
-        rows.append([METHOD_NAMES[m], f2(r["macro_f1"]), ci(r["macro_f1_ci"]), f2(r["accuracy"]), f2(r["mcc"]),
-                     f2(r["pair_accuracy"]), ci(r["pair_accuracy_ci"]), f2(r["predicted_relevant_rate"]),
-                     f2(r["coverage"])])
-        if m == "TP":
-            rows.append("MID")
-        key = m
-        N[f"f1{key}"] = f2(r["macro_f1"])
-        N[f"f1ci{key}"] = ci(r["macro_f1_ci"])
-        N[f"acc{key}"] = f2(r["accuracy"])
-        N[f"pair{key}"] = f2(r["pair_accuracy"])
-        N[f"mcc{key}"] = f2(r["mcc"])
-        N[f"predrel{key}"] = f"{100 * r['predicted_relevant_rate']:.1f}"
-        N[f"recRel{key}"] = f2(r["recall_relevant"])
-        N[f"recIrr{key}"] = f2(r["recall_irrelevant"])
-    N["f1M4covered"] = f2(rq1["M4"]["macro_f1_covered_only"])
-    N["coverageM4"] = f"{100 * rq1['M4']['coverage']:.1f}"
+        put(m, r)
+        return [METHOD_NAMES[m], f2(r["macro_f1"]), ci(r["macro_f1_ci"]), f2(r["accuracy"]), f2(r["mcc"]),
+                f2(r["pair_accuracy"]), ci(r["pair_accuracy_ci"]), pct(r["predicted_relevant_rate"]),
+                pct(r["coverage"])]
+    for m in ["M0", "M1", "M2", "M3", "M2T"]:
+        if m in rq1:
+            rows.append(row(m))
+    rows += ["MID", row("M4"), "MID"]
+    for m in ["B1", "TP", "B2", "B3"]:
+        rows.append(row(m))
+    N["f1MfourDecided"] = f2(rq1["M4"]["macro_f1_covered_only"])
+    N["accMfourDecided"] = f2(rq1["M4"]["accuracy_covered_only"])
+    N["coverageM4"] = pct(rq1["M4"]["coverage"])
     N["undetM4"] = round(n_q * (1 - rq1["M4"]["coverage"]))
+    N["lenAUC"] = f2(S["question_length_auc"])
     (out / "tab_rq1.tex").write_text(tabular(
         "@{}lcccccccc@{}",
-        ["\\textbf{Method}", "\\textbf{Macro-F1}", "\\textbf{95\\% CI}", "\\textbf{Acc.}", "\\textbf{MCC}",
-         "\\textbf{Pair acc.}", "\\textbf{95\\% CI}", "\\textbf{Pred.\\ rel.}", "\\textbf{Coverage}"], rows))
+        [b("Method"), b("Macro-F1"), b("95\\% CI"), b("Acc."), b("MCC"), b("Pair acc."), b("95\\% CI"),
+         b("Pred.\\ rel.\\ (\\%)"), b("Cov.\\ (\\%)")], rows))
 
-    # McNemar
-    mc = pd.read_csv(met / "rq1_mcnemar.csv")
-    rows = [[r.contrast, r.a_only_correct, r.b_only_correct, f2(r.acc_a), f2(r.acc_b), f"{r.p_value:.3f}",
-             f"{r.p_holm:.3f}"] for r in mc.itertuples()]
-    for r in mc.itertuples():
-        k = r.contrast.replace(" vs ", "vs")
-        N[f"p{k}"] = f"{r.p_value:.3f}"
-        N[f"pholm{k}"] = f"{r.p_holm:.3f}"
-    (out / "tab_mcnemar.tex").write_text(tabular(
-        "@{}lrrrrrr@{}",
-        ["\\textbf{A vs B}", "\\textbf{Only A}", "\\textbf{Only B}", "\\textbf{Acc.\\ A}", "\\textbf{Acc.\\ B}",
-         "\\textbf{$p$}", "\\textbf{$p_{\\mathrm{Holm}}$}"], rows))
+    # ------------------------------------------------------------ contrasts (Table 27)
+    ct = pd.DataFrame(S["contrasts"])
+    rows = []
+    for r in ct.itertuples():
+        name = r.contrast.replace("M2T", "M2-T") + ("$^\\ddagger$" if r.added_after_poc else "")
+        rows.append([name, sgn(r.macro_f1_diff), ci(r.macro_f1_diff_ci), pval(r.p_perm), pval(r.p_holm),
+                     sgn(r.pair_acc_diff), ci(r.pair_acc_diff_ci)])
+        k = f"{r.a}vs{r.b}"
+        N[f"dfone{k}"] = sgn(r.macro_f1_diff)
+        N[f"dfoneci{k}"] = ci(r.macro_f1_diff_ci)
+        N[f"pholm{k}"] = pval(r.p_holm)
+    N["nContrasts"] = len(ct)
+    N["nContrastsSig"] = int(ct["significant_0.05"].sum())
+    (out / "tab_contrasts.tex").write_text(tabular(
+        "@{}lcccccc@{}",
+        [b("A vs B"), b("$\\Delta$F1"), b("95\\% CI"), b("$p$"), b("$p_{\\mathrm{Holm}}$"), b("$\\Delta$pair"),
+         b("95\\% CI")], rows))
+    N["fitBtwo"], N["fitBthree"] = (f"{S['baseline_fit_seconds'][k]:.2f}" for k in ["B2", "B3"])
+    N["analysisSec"] = f"{S['analysis_seconds']:.0f}"
 
-    # item outcomes
-    io = pd.read_csv(met / "rq1_item_outcomes.csv")
-    for r in io.itertuples():
-        N[f"bothRight{r.method}"] = int(r[2])
-    N["hardCore"] = len(S["hard_core"])
-    N["lenAUC"] = f2(S["question_length_auc"])
+    # ------------------------------------------------------------ target-misleader diagnostics, spec-clean subset
+    T = S["target_diagnostics"]
+    N.update(mzeroRecall=f2(T["m0_target_recall"]), mzeroPrecision=f2(T["m0_target_precision"]),
+             mzeroMeanFlags=f"{T['m0_mean_flags']:.1f}", mzeroAnyFlag=pct(T["m0_charts_any_flag"] / T["m0_charts"]),
+             mzeroNontarget=T["m0_nontarget_flags"], mzeroPreexisting=T["m0_flags_preexisting"],
+             mthreeMeanDefects=f"{T['m3_mean_defects']:.1f}", mthreePrecision=f2(T["m3_target_precision"]),
+             specClean=T["spec_clean_items"], origCharts=T["orig_charts"])
+    sc = pd.DataFrame(S["spec_clean"]).set_index(["method", "subset"])
+    for m in ["M1", "M2", "M3"]:
+        N[f"accSpecClean{m}"] = f2(sc.loc[(m, "spec-clean"), "accuracy"])
+        N[f"fOneSpecClean{m}"] = f2(sc.loc[(m, "spec-clean"), "macro_f1"])
+    dg = pd.read_csv(met / "diagnosis.csv")
+    preds = pd.read_csv(run / "graded/predictions.csv")
+    m3p = preds[preds.method == "M3"]
+    N["mthreeNamed"] = pct(m3p.named_true_misleader.astype(str).str.lower().isin(["true", "1.0"]).mean())
+    for r in dg.itertuples():
+        if r.analysis.startswith("M3"):
+            N["mthreeAccNamed" + ("Yes" if r.condition == "yes" else "No")] = f2(r.accuracy)
 
-    # ------------------------------------------------------------ RQ2
+    # ------------------------------------------------------------ RQ2 (Table 7)
     r2 = pd.read_csv(met / "rq2_relevance_vs_flip.csv")
     cols = [("flip_qwen", "Qwen (self)"), ("flip_internvl", "InternVL (peer)"), ("flip_kimi", "Kimi (peer)"),
             ("majority_flip(M4)", "Majority")]
@@ -145,213 +201,256 @@ def main():
     for m in ["M0", "M1", "M2", "M3"]:
         sub = r2[r2.method == m].set_index("target")
         rows.append([METHOD_NAMES[m]] + [f2(sub.loc[t, "kappa"]) for t, _ in cols]
-                    + [f"{sub.loc['flip_qwen', 'flip_rate_difference']:+.2f}"])
+                    + [sgn(sub.loc["flip_qwen", "flip_rate_difference"])])
         N[f"kappaSelf{m}"] = f2(sub.loc["flip_qwen", "kappa"])
         N[f"kappaMaj{m}"] = f2(sub.loc["majority_flip(M4)", "kappa"])
         N[f"flipDiff{m}"] = f2(sub.loc["flip_qwen", "flip_rate_difference"])
     nrow = r2[r2.method == "M0"].set_index("target")["n"]
-    note = ("% n (clean-correct questions): " + ", ".join(f"{t}={int(nrow[t])}" for t, _ in cols))
     for t, k in [("flip_qwen", "nSelf"), ("flip_internvl", "nInternvl"), ("flip_kimi", "nKimi"),
                  ("majority_flip(M4)", "nMaj")]:
         N[f"rqtwo{k}"] = int(nrow[t])
     (out / "tab_rq2.tex").write_text(tabular(
-        "@{}lccccc@{}",
-        ["\\textbf{Method}"] + [f"\\textbf{{{c}}}" for _, c in cols] + ["\\textbf{$\\Delta P$ (self)}"],
-        rows, note))
+        "@{}lccccc@{}", [b("Method")] + [b(c) for _, c in cols] + [b("$\\Delta P$ (self)")], rows))
 
-    # ------------------------------------------------------------ committee QA
+    # ------------------------------------------------------------ committee QA (Table 8)
     qa = pd.read_csv(met / "qa_accuracy.csv").set_index(["model", "label"])
     oc = pd.read_csv(met / "committee_outcomes.csv").set_index(["model", "label"])
     td = pd.read_csv(met / "targeted_deception.csv").set_index("model")
     rows = []
     for m in ["qwen", "internvl", "kimi"]:
-        a, u = qa.loc[(m, "affected")], qa.loc[(m, "unaffected")]
-        o = oc.loc[(m, "affected")]
+        a, u, o = qa.loc[(m, "affected")], qa.loc[(m, "unaffected")], oc.loc[(m, "affected")]
         rows.append([MODEL_NAMES[m], f2(a.clean), f2(a.misleading), f2(u.clean), f2(u.misleading),
                      f"{o.CC}/{o.CI}/{o.IC}/{o.II}", f2(td.loc[m, "targeted_rate"])])
-        N[f"qaRelClean{m}"] = f"{100 * a.clean:.1f}"
-        N[f"qaRelMis{m}"] = f"{100 * a.misleading:.1f}"
-        N[f"qaIrrClean{m}"] = f"{100 * u.clean:.1f}"
-        N[f"qaIrrMis{m}"] = f"{100 * u.misleading:.1f}"
-        N[f"targeted{m}"] = f"{100 * td.loc[m, 'targeted_rate']:.0f}"
-    # committee mean accuracy on relevant questions (comparable to AttackViz after-filtering accuracy)
-    N["qaRelCleanMean"] = f"{100 * qa.xs('affected', level='label').clean.mean():.1f}"
-    N["qaRelMisMean"] = f"{100 * qa.xs('affected', level='label').misleading.mean():.1f}"
-    N["qaIrrCleanMean"] = f"{100 * qa.xs('unaffected', level='label').clean.mean():.1f}"
-    N["qaIrrMisMean"] = f"{100 * qa.xs('unaffected', level='label').misleading.mean():.1f}"
-    cm = S["common_mode"]
-    N["commonModeQ"] = cm["questions_with_2plus_wrong"]
-    N["commonModeIdent"] = f"{100 * cm['share_identical_wrong']:.0f}"
+        N[f"targeted{m}"] = pct(td.loc[m, "targeted_rate"])
+    for lab, k in [("affected", "Rel"), ("unaffected", "Irr")]:
+        x = qa.xs(lab, level="label")
+        N[f"qa{k}CleanMean"], N[f"qa{k}MisMean"] = pct(x.clean.mean(), 1), pct(x.misleading.mean(), 1)
+    tgt = [td.loc[m, "targeted_rate"] for m in ["qwen", "internvl", "kimi"]]
+    N["targetedMin"], N["targetedMax"] = pct(min(tgt)), pct(max(tgt))
     (out / "tab_committee.tex").write_text(tabular(
         "@{}lcccccc@{}",
-        ["\\textbf{Model}", "\\textbf{Rel.\\ clean}", "\\textbf{Rel.\\ misl.}", "\\textbf{Irr.\\ clean}",
-         "\\textbf{Irr.\\ misl.}", "\\textbf{CC/CI/IC/II (rel.)}", "\\textbf{Targeted}"], rows))
+        [b("Model"), b("Rel.\\ orig."), b("Rel.\\ misl."), b("Irr.\\ orig."), b("Irr.\\ misl."),
+         b("CC/CW/WC/WW (rel.)"), b("Targeted")], rows).replace("/CI/IC/II", "/CW/WC/WW"))
 
-    # ------------------------------------------------------------ grading
+    # ------------------------------------------------------------ grading sensitivity (judge vs deterministic)
+    J = json.loads((jrun / "metrics/summary.json").read_text())
+    jr = {r["method"]: r for r in J["rq1"]}
+    jq = pd.read_csv(jrun / "metrics/qa_accuracy.csv")
+    jr2 = pd.read_csv(jrun / "metrics/rq2_relevance_vs_flip.csv")
+    dq = pd.read_csv(met / "qa_accuracy.csv")
+    rows = []
+    for name, R, Q, R2 in [("Phi-4 judge (PoC, Phase 2 draft)", jr, jq, jr2),
+                           ("Deterministic rubric (primary)", rq1, dq, r2)]:
+        k = R2[(R2.method == "M3") & (R2.target == "flip_qwen")].kappa.iloc[0]
+        a = Q[Q.label == "affected"]
+        rows.append([name, f2(R["M4"]["macro_f1"]), pct(R["M4"]["coverage"]), f2(k),
+                     pct(a.clean.mean(), 1), pct(a.misleading.mean(), 1)])
+    N["judgeFOneMFour"], N["judgeCovMFour"] = f2(jr["M4"]["macro_f1"]), pct(jr["M4"]["coverage"])
+    N["judgeKappaSelfMThree"] = f2(jr2[(jr2.method == "M3") & (jr2.target == "flip_qwen")].kappa.iloc[0])
+    (out / "tab_grading.tex").write_text(tabular(
+        "@{}lccccc@{}", [b("Grader"), b("M4 F1"), b("M4 cov.\\ (\\%)"), b("M3 $\\kappa$ (self)"),
+                         b("Rel.\\ orig.\\ (\\%)"), b("Rel.\\ misl.\\ (\\%)")], rows))
     j = S["judge"]
-    N["judgeAgree"] = f"{100 * j['agreement']:.1f}"
-    N["judgeKappa"] = f2(j["kappa"])
-    N["judgeN"] = j["n"]
-    N["judgeDisagree"] = round(j["n"] * (1 - j["agreement"]))
-    chk = Path(args.judge_check_run) / "raw/judge_check.jsonl"
-    if chk.exists():
-        rs = [json.loads(line) for line in chk.read_text().splitlines() if line.strip()]
-        ok = sum((r.get("output") or "").strip().upper().startswith(r["expected"].upper()) for r in rs)
-        N["judgeCheckOK"], N["judgeCheckN"] = ok, len(rs)
-
+    N.update(judgeAgree=pct(j["agreement"], 1), judgeKappa=f2(j["kappa"]), judgeN=j["n"],
+             judgeDisagree=round(j["n"] * (1 - j["agreement"])))
     dis = pd.read_csv(met / "judge_vs_deterministic_disagreements.csv")
     N["judgeOnlyAccepts"] = int(dis.judge_correct.astype(str).str.lower().eq("true").sum())
     N["judgeOnlyRejects"] = len(dis) - N["judgeOnlyAccepts"]
-    if args.det_run:
-        D = json.loads((Path(args.det_run) / "metrics/summary.json").read_text())
-        d1 = {r["method"]: r for r in D["rq1"]}
-        N["detFOneMFour"], N["detAccMFour"] = f2(d1["M4"]["macro_f1"]), f2(d1["M4"]["accuracy"])
-        N["detCovMFour"] = f"{100 * d1['M4']['coverage']:.1f}"
-        d2 = pd.read_csv(Path(args.det_run) / "metrics/rq2_relevance_vs_flip.csv")
-        N["detKappaSelfMThree"] = f2(d2[(d2.method == "M3") & (d2.target == "flip_qwen")].kappa.iloc[0])
-        dq = pd.read_csv(Path(args.det_run) / "metrics/qa_accuracy.csv")
-        dqa = dq[dq.label == "affected"]
-        N["detQaRelMisMean"] = f"{100 * dqa.misleading.mean():.1f}"
+    chk = Path(args.judge_check_run) / "raw/judge_check.jsonl"
+    if chk.exists():
+        rs = [json.loads(line) for line in chk.read_text().splitlines() if line.strip()]
+        N["judgeCheckOK"] = sum((r.get("output") or "").strip().upper().startswith(r["expected"].upper()) for r in rs)
+        N["judgeCheckN"] = len(rs)
+    kinds = pd.read_csv(run / "graded/qa.csv").answer_kind.value_counts()
+    for k in ["continuous", "count", "year", "yesno", "text"]:
+        N[f"kind{k}"] = int(kinds.get(k, 0))
 
-    # ------------------------------------------------------------ runtime
-    cbm = pd.read_csv(met / "cost_by_model.csv").set_index("model")
-    cme = pd.read_csv(met / "cost_by_method.csv")
-    rows = []
-    for m in ["qwen", "internvl", "kimi", "judge"]:
-        c = cbm.loc[m]
-        vram = json.loads(c.peak_vram_mib_per_gpu)
-        peak = max(vram.values()) / 1024
-        sub = cme[cme.model == m]
-        for i, r in enumerate(sub.itertuples()):
-            rows.append([
-                MODEL_NAMES[m] if i == 0 else "",
-                f"{c.download_s + c.load_s:.0f}" if i == 0 else "",
-                METHOD_ROWS.get(r.method, r.method), f"{r.n_calls:,}", f"{r.generate_s / 3600:.2f}",
-                f"{r.s_per_call:.1f}", f"{r.prompt_tokens / r.n_calls:.0f} / {r.output_tokens / r.n_calls:.1f}",
-                f"{peak:.1f}" if i == 0 else ""])
-        rows.append("MID")
-        N[f"spc{m}"] = f"{c.s_per_call:.1f}"
-        N[f"genh{m}"] = f"{c.generate_s / 3600:.2f}"
-        N[f"vram{m}"] = f"{peak:.1f}"
-    rows = rows[:-1]
-    tot_gen = cbm.generate_s.sum()
-    tot_load = (cbm.download_s + cbm.load_s).sum()
-    N["totalGenH"] = f"{tot_gen / 3600:.1f}"
-    N["totalLoadMin"] = f"{tot_load / 60:.0f}"
+    # ------------------------------------------------------------ runtime (Table 9): PoC run + extra run
+    def cost_rows(rdir, label_run, ram=None):
+        cbm = pd.read_csv(rdir / "metrics/cost_by_model.csv").set_index("model")
+        cme = pd.read_csv(rdir / "metrics/cost_by_method.csv")
+        rows = []
+        for m in [x for x in ["qwen", "internvl", "kimi", "judge"] if x in cbm.index]:
+            c = cbm.loc[m]
+            peak = max(json.loads(c.peak_vram_mib_per_gpu).values()) / 1024
+            r_ram = (ram or {}).get(m, {}).get("peak_ram_used_gib")
+            for i, r in enumerate(cme[cme.model == m].itertuples()):
+                rows.append([f"{MODEL_NAMES[m]}" if i == 0 else "", f"{c.download_s + c.load_s:.0f}" if i == 0 else "",
+                             f"{METHOD_ROWS.get(r.method, r.method)}{label_run(r.method)}", f"{r.n_calls:,}",
+                             f"{r.generate_s / 3600:.2f}", f"{r.s_per_call:.1f}",
+                             f"{r.prompt_tokens / r.n_calls:.0f} / {r.output_tokens / r.n_calls:.1f}",
+                             f"{peak:.1f}" if i == 0 else "",
+                             (f"{r_ram:.1f}" if r_ram is not None else "--") if i == 0 else ""])
+        return rows, cbm, cme
+    poc_rows, cbm, cme = cost_rows(run, lambda m: "")
+    rows = [[f"\\multicolumn{{9}}{{@{{}}l}}{{\\emph{{PoC run (misleading chart; CPU RAM not logged)}}}}"]] + poc_rows
+    N["totalGenH"] = f"{cbm.generate_s.sum() / 3600:.1f}"
+    N["totalLoadMin"] = f"{(cbm.download_s + cbm.load_s).sum() / 60:.0f}"
     N["totalGpuH"] = f"{cbm.gpu_seconds.sum() / 3600:.1f}"
     N["totalCalls"] = f"{int(cbm.n_calls.sum()):,}"
-    N["judgeTrunc"] = int(cbm.loc["judge", "truncated_outputs"])
     m3 = cme[cme.method == "m3_cot"].iloc[0]
     N["mthreeOutTok"] = f"{m3.output_tokens / m3.n_calls:.0f}"
     kt = dict(line.split("=", 1) for line in (run / "kernel_timing.txt").read_text().split() if "=" in line)
     N["kernelH"] = f"{float(kt['kernel_total_seconds']) / 3600:.1f}"
     N["pipMin"] = f"{float(kt['pip_install_seconds']) / 60:.1f}"
     env = json.loads((run / "logs/qwen/env.json").read_text())["env"]
-    N["ramGB"] = f"{env['ram_total_kb'] / 1024 ** 2:.0f}"
-    N["cpus"] = env["cpu_count"]
-    N["vllm"] = env["vllm_version"]
-    N["torch"] = tex(env["torch_version"])
-    N["transformers"] = env["transformers_version"]
-    N["gpuName"] = env["gpus"][0]["name"]
-    N["nGpus"] = len(env["gpus"])
+    N.update(ramGB=f"{env['ram_total_kb'] / 1024 ** 2:.0f}", cpus=env["cpu_count"], vllm=env["vllm_version"],
+             gpuName=env["gpus"][0]["name"], nGpus=len(env["gpus"]))
+    if X and (xrun / "metrics/cost_by_model.csv").exists():
+        lab = {"m0_detect": ", orig.", "m1_plain": ", orig.", "m2_defect_aware": ", orig.", "m3_cot": ", orig.",
+               "qa": " (run 2)"}
+        xr, xcbm, _ = cost_rows(xrun, lambda m: lab.get(m, ""), X.get("peak_ram"))
+        rows += ["MID", [f"\\multicolumn{{9}}{{@{{}}l}}{{\\emph{{Phase 2 extra run (controls and committee repeat)}}}}"]] + xr
+        N["xGenH"] = f"{xcbm.generate_s.sum() / 3600:.1f}"
+        N["xGpuH"] = f"{xcbm.gpu_seconds.sum() / 3600:.1f}"
+        N["xCalls"] = f"{int(xcbm.n_calls.sum()):,}"
+        N["xLoadMin"] = f"{(xcbm.download_s + xcbm.load_s).sum() / 60:.0f}"
+        kx = X.get("kernel_timing", {})
+        if "kernel_total_seconds" in kx:
+            N["xKernelH"] = f"{float(kx['kernel_total_seconds']) / 3600:.1f}"
+        ram = X.get("peak_ram", {})
+        if ram:
+            N["peakRamMax"] = f"{max(v['peak_ram_used_gib'] for v in ram.values()):.1f}"
+            N["peakRamKimi"] = f"{ram.get('kimi', {}).get('peak_ram_used_gib', float('nan')):.1f}"
     (out / "tab_runtime.tex").write_text(tabular(
-        "@{}lrlrrrcr@{}",
-        ["\\textbf{Model}", "\\textbf{Load (s)}", "\\textbf{Run}", "\\textbf{Calls}", "\\textbf{Gen.\\ (h)}",
-         "\\textbf{s/call}", "\\textbf{Tok.\\ in/out}", "\\textbf{VRAM (GiB)}"], rows))
+        "@{}lrlrrrcrr@{}",
+        [b("Model"), b("Load (s)"), b("Run"), b("Calls"), b("Gen.\\ (h)"), b("s/call"), b("Tok.\\ in/out"),
+         b("VRAM"), b("RAM")], rows))
 
-    # ------------------------------------------------------------ RQ3 + M0 detection (appendix)
+    # ------------------------------------------------------------ controls (B8-B10)
+    if X:
+        c22 = pd.DataFrame(X["control_2x2"]).set_index(["method", "chart", "truth"])["mean"]
+        fr = pd.DataFrame(X["control_flag_rates"]).set_index(["method", "subset"])
+        rows = []
+        for m in ["M0", "M1", "M2", "M3"]:
+            cells = [pct(c22.get((m, ch, t))) for ch in ["misleading", "original"] for t in ["relevant", "irrelevant"]]
+            rows.append([METHOD_NAMES[m]] + cells + [pct(fr.loc[(m, "spec-clean"), "flag_rate"])])
+            N[f"origFlag{m}"] = pct(fr.loc[(m, "all"), "flag_rate"])
+            N[f"origFlagClean{m}"] = pct(fr.loc[(m, "spec-clean"), "flag_rate"])
+            for ch, kc in [("misleading", "Mis"), ("original", "Orig")]:
+                for t, kt_ in [("relevant", "Rel"), ("irrelevant", "Irr")]:
+                    N[f"ctl{m}{kc}{kt_}"] = pct(c22.get((m, ch, t)))
+        (out / "tab_controls.tex").write_text(tabular(
+            "@{}lccccc@{}",
+            [b("Method"), b("Misl./rel."), b("Misl./irr."), b("Orig./rel."), b("Orig./irr."),
+             b("Orig., spec-clean")], rows))
+        N["mzeroOrigFlags"] = X["m0_original_flags"]
+        N["mzeroOrigFlagsTarget"] = X["m0_original_flags_target"]
+        for key, k in [("m2_text_only", "MtwoT"), ("m2_wrong", "MtwoW")]:
+            r = X.get(key)
+            if r:
+                N[f"f1{k}"] = f2(r["macro_f1"])
+                N[f"predrel{k}"] = pct(r["predicted_relevant_rate"])
+                N[f"kappaMtwo{k}"] = f2(r["kappa_with_M2"])
+                N[f"agreeMtwo{k}"] = pct(r["agreement_with_M2"])
+                N[f"acc{k}"] = f2(r["accuracy"])
+        rv = pd.DataFrame(X.get("rerun_variability", []))
+        if len(rv):
+            rows = []
+            for r in rv.itertuples():
+                rows.append([MODEL_NAMES[r.model], r.chart, r.n, pct(r.answer_changed, 1), pct(r.correct_changed, 1),
+                             f2(r.acc_run1), f2(r.acc_run2)])
+            (out / "tab_rerun.tex").write_text(tabular(
+                "@{}llrccccc@{}"[:-3] + "@{}",
+                [b("Model"), b("Chart"), b("$n$"), b("Answer changed (\\%)"), b("Grade changed (\\%)"),
+                 b("Acc.\\ run 1"), b("Acc.\\ run 2")], rows))
+            o = X["rerun_overall"]
+            N["rerunAnswerChanged"], N["rerunGradeChanged"] = pct(o["answer_changed"], 1), pct(o["correct_changed"], 1)
+            N["rerunN"] = o["n"]
+            N["rerunGradeChangedMax"] = pct(rv.correct_changed.max(), 1)
+            ro = pd.DataFrame(X["rerun_outcomes"])
+            for run_id in ["run1", "run2"]:
+                g = ro[(ro.run == run_id) & (ro.label == "affected")]
+                N[f"flipRate{run_id}"] = pct((g.CI.sum()) / g.n_original_correct.sum())
+            m4b = X.get("m4_run2", {})
+            if m4b:
+                N["fOneMfourRuntwo"], N["covMfourRuntwo"] = f2(m4b["macro_f1"]), pct(m4b["coverage"])
+                N["agreeMfourRuns"] = pct(m4b["agreement_with_run1"])
+
+    # ------------------------------------------------------------ appendix: original-correct counts, audit, RQ3
+    if X:
+        oc_n = pd.read_csv(xrun / "metrics/original_correct_counts.csv")
+        rows = []
+        for by, names in [("misleader", MISLEADER_NAMES), ("question_class", QCLASS_NAMES)]:
+            p = oc_n[oc_n.by == by].pivot_table(index="group", columns="model", values="n", fill_value=0)
+            for g in p.index:
+                rows.append([names.get(g, tex(g))] + [int(p.loc[g, m]) for m in ["qwen", "internvl", "kimi"]])
+            rows.append("MID")
+        rows = rows[:-1]
+        (out / "tab_rqtwo_counts.tex").write_text(tabular(
+            "@{}lrrr@{}", [b("Group"), b("Qwen"), b("InternVL"), b("Kimi")], rows))
+    au = pd.read_csv(args.audit)
+    rows = []
+    for f, name in FEATURE_NAMES.items():
+        o, mm = int(au[au.version == "original"][f].sum()), int(au[au.version == "misleading"][f].sum())
+        if o or mm:
+            rows.append([name, o, mm])
+    rows += ["MID", ["no flagged feature", int((au[au.version == "original"].n_features == 0).sum()),
+                     int((au[au.version == "misleading"].n_features == 0).sum())]]
+    for f in FEATURE_NAMES:
+        N[f"audit{f.replace('_', '')}"] = int(au[au.version == "original"][f].sum())
+    (out / "tab_audit.tex").write_text(tabular("@{}lrr@{}", [b("Spec feature"), b("Original"), b("Misleading")], rows))
+    R = json.loads(Path(args.reconcile).read_text())
+    N.update(recFlagged=R["main_flagged"], recNoIrr=R["no_accepted_irrelevant"], recBoth=R["flagged_and_no_irrelevant"],
+             recDropped=R["dropped"], recValItems=R["selected_by_split"].get("reserve/val", 0),
+             recTestReserve=R["selected_by_split"].get("reserve/test", 0), recTrain=R["train_items_selected"],
+             smokeItems=", ".join(R["smoke_items"]))
+
     r3 = pd.read_csv(met / "rq3_by_misleader.csv")
     acc = r3.pivot(index="misleader", columns="method", values="accuracy")
-    nn = r3.groupby("misleader").n.first()
+    nn = r3[r3.method == "M1"].set_index("misleader").n
     det = pd.read_csv(met / "m0_detection_by_misleader.csv").set_index("misleader")
-    rows = []
-    for mis in acc.index:
-        rows.append([MISLEADER_NAMES.get(mis, tex(mis)), int(nn[mis])]
-                    + [f2(acc.loc[mis, m]) for m in ["M0", "M1", "M2", "M3", "M4"]]
-                    + [f2(det.loc[mis, "detection_recall"]), f2(det.loc[mis, "any_flag_rate"])])
+    rows = [[MISLEADER_NAMES.get(mis, tex(mis)), int(nn[mis])] + [f2(acc.loc[mis, m]) for m in
+            ["M0", "M1", "M2", "M3", "M4", "B3"]] + [f2(det.loc[mis, "detection_recall"]),
+            f2(det.loc[mis, "any_flag_rate"])] for mis in acc.index]
     (out / "tab_rq3_misleader.tex").write_text(tabular(
-        "@{}lrccccccc@{}",
-        ["\\textbf{Misleader}", "\\textbf{$n$}", "\\textbf{M0}", "\\textbf{M1}", "\\textbf{M2}", "\\textbf{M3}",
-         "\\textbf{M4}", "\\textbf{M0 recall}", "\\textbf{M0 any flag}"], rows))
+        "@{}lrccccccccc@{}"[:-5] + "@{}",
+        [b("Misleader"), b("$n$"), b("M0"), b("M1"), b("M2"), b("M3"), b("M4"), b("B3"), b("M0 rec."),
+         b("M0 any")], rows))
     r3q = pd.read_csv(met / "rq3_by_question_class.csv")
-    if "question_class" in r3q.columns and "method" in r3q.columns:
-        accq = r3q.pivot(index="question_class", columns="method", values="accuracy")
-        nq = r3q.groupby("question_class").n.first() if "n" in r3q.columns else None
-    else:
-        accq = r3q.set_index(r3q.columns[0])
-        nq = None
-    rows = []
-    for qc in ["data_retrieval", "min_max", "comparison", "arithmetic", "compound"]:
-        if qc in accq.index:
-            rows.append([QCLASS_NAMES[qc]] + ([int(nq[qc])] if nq is not None else [])
-                        + [f2(accq.loc[qc, m]) for m in ["M0", "M1", "M2", "M3", "M4", "TP"] if m in accq.columns])
-    hdr = ["\\textbf{Question type}"] + (["\\textbf{$n$}"] if nq is not None else []) + \
-          [f"\\textbf{{{m}}}" for m in ["M0", "M1", "M2", "M3", "M4", "TP"] if m in accq.columns]
-    (out / "tab_rq3_qclass.tex").write_text(tabular("@{}l" + "r" * (len(hdr) - 1) + "@{}", hdr, rows))
+    accq = r3q.pivot(index="question_class", columns="method", values="accuracy")
+    nq = r3q[r3q.method == "M1"].set_index("question_class").n
+    ms = ["M0", "M1", "M2", "M3", "M4", "TP", "B3"]
+    rows = [[QCLASS_NAMES[q], int(nq[q])] + [f2(accq.loc[q, m]) for m in ms]
+            for q in QCLASS_NAMES if q in accq.index]
+    (out / "tab_rq3_qclass.tex").write_text(tabular(
+        "@{}l" + "r" * (len(ms) + 1) + "@{}", [b("Question type"), b("$n$")] + [b(m) for m in ms], rows))
 
-    # M0 overall detection precision / recall, M3 naming of the true misleader
-    preds = pd.read_csv(run / "graded/predictions.csv")
-    m0 = preds[(preds.method == "M0")].drop_duplicates("sample_id")
-    flags = m0.defects.fillna("").map(lambda s: [x for x in s.split(";") if x and x != "none"])
-    hit = [mis in f for mis, f in zip(m0.misleader, flags)]
-    n_flags = sum(len(f) for f in flags)
-    N["mzeroRecall"] = f2(sum(hit) / len(m0))
-    N["mzeroPrecision"] = f2(sum(hit) / n_flags) if n_flags else "--"
-    N["mzeroAnyFlag"] = f"{100 * sum(bool(f) for f in flags) / len(m0):.0f}"
-    N["mzeroMeanFlags"] = f"{n_flags / len(m0):.1f}"
-    m3p = preds[preds.method == "M3"]
-    named = m3p.named_true_misleader.astype(str).str.lower().isin(["true", "1", "1.0"])
-    N["mthreeNamed"] = f"{100 * named.mean():.0f}"
-    dg = pd.read_csv(met / "diagnosis.csv")
-    for r in dg.itertuples():
-        key = ("mthreeAccNamed" if r.analysis.startswith("M3") else "moneAccDetected") + \
-              ("Yes" if r.condition == "yes" else "No")
-        N[key] = f2(r.accuracy)
-
-    # ------------------------------------------------------------ example item
+    # ------------------------------------------------------------ example item (appendix figure)
     qa_all = pd.read_csv(run / "graded/qa.csv")
-    ex_q = qa_all[qa_all.sample_id == EXAMPLE_ITEM]
-    ex_p = preds[preds.sample_id == EXAMPLE_ITEM]
+    ex_q, ex_p = qa_all[qa_all.sample_id == EXAMPLE_ITEM], preds[preds.sample_id == EXAMPLE_ITEM]
+    short = {"relevant": "rel.", "irrelevant": "irr.", "undetermined": "und."}
     rows = []
     for lab, name in [("affected", "Relevant"), ("unaffected", "Irrelevant")]:
         qrow = ex_q[ex_q.label == lab].iloc[0]
-        cells = [f"\\textbf{{{name}}}: {tex(qrow.question)} (gold: {tex(qrow.gold)})"]
         pr = ex_p[ex_p.label == lab].set_index("method").pred
-        cells.append(", ".join(f"{m} {'rel.' if pr[m] == 'relevant' else ('irr.' if pr[m] == 'irrelevant' else 'und.')}"
-                               for m in ["M0", "M1", "M2", "M3", "M4"]))
         ans = []
         for m in ["qwen", "internvl", "kimi"]:
             s = ex_q[(ex_q.model == m) & (ex_q.label == lab)].set_index("set")
             ans.append(f"{m}: {tex(s.loc['clean', 'answer'])} $\\rightarrow$ {tex(s.loc['misleading', 'answer'])}")
-        cells.append("; ".join(ans))
-        rows.append(cells)
-    m3d = ex_p[(ex_p.method == "M3") & (ex_p.label == "affected")].defects.iloc[0]
-    m0d = ex_p[ex_p.method == "M0"].defects.iloc[0]
+        rows.append([f"\\textbf{{{name}}}: {tex(qrow.question)} (gold: {tex(qrow.gold)})",
+                     ", ".join(f"{m} {short.get(pr[m], pr[m])}" for m in ["M0", "M1", "M2", "M3", "M4"]),
+                     "; ".join(ans)])
     N["exMisleader"] = MISLEADER_NAMES.get(ex_q.misleader.iloc[0], tex(ex_q.misleader.iloc[0]))
-    N["exMzeroFlags"] = tex(str(m0d).replace(";", ", "))
-    N["exMthreeFlags"] = tex(str(m3d).replace(";", ", "))
+    N["exMzeroFlags"] = tex(str(ex_p[ex_p.method == "M0"].defects.iloc[0]).replace(";", ", "))
+    N["exMthreeFlags"] = tex(str(ex_p[(ex_p.method == "M3") & (ex_p.label == "affected")].defects.iloc[0]).replace(";", ", "))
     (out / "tab_example.tex").write_text(tabular(
-        "@{}>{\\raggedright\\arraybackslash}p{0.38\\textwidth}>{\\raggedright\\arraybackslash}p{0.2\\textwidth}"
-        ">{\\raggedright\\arraybackslash}X@{}",
-        ["\\textbf{Question}", "\\textbf{Predictions}", "\\textbf{Committee answers (clean $\\rightarrow$ misleading)}"],
-        rows).replace("\\begin{tabular}", "\\begin{tabularx}{\\textwidth}").replace("\\end{tabular}",
-                                                                                    "\\end{tabularx}"))
+        ">{\\raggedright\\arraybackslash}p{0.38\\textwidth}>{\\raggedright\\arraybackslash}p{0.2\\textwidth}"
+        ">{\\raggedright\\arraybackslash}X",
+        [b("Question"), b("Predictions"), b("Committee answers (original $\\rightarrow$ misleading)")], rows,
+        env="tabularx", width="\\textwidth"))
     img = REPO / man.get("config", {}).get("data", {}).get("image_root", "data/hf_out_labeled/subset")
     for kind in ["clean", "misleading"]:
         src = img / "images" / f"{EXAMPLE_ITEM}_{kind}.png"
         if src.exists():
-            shutil.copy(src, out / f"fig_example_{kind}.png")
+            shutil.copy(src, out / f"fig_example_{'original' if kind == 'clean' else kind}.png")
 
-    # ------------------------------------------------------------ figures + numbers
-    for src, dst in [("01_macro_f1.png", "fig_macro_f1.png"), ("02_accuracy_by_misleader.png", "fig_by_misleader.png"),
-                     ("03_committee_outcomes.png", "fig_committee.png")]:
-        if (run / "figures" / src).exists():
-            shutil.copy(run / "figures" / src, out / dst)
+    # ------------------------------------------------------------ write macros
     lines = ["% generated by code/poc_pipeline/export_latex.py -- do not edit by hand",
-             f"% run: {run.name}, commit {man['git_commit']}"]
+             f"% runs: {run.name} (primary), {jrun.name} (judge), {xrun.name if X else 'no extra run'}"]
     lines += [f"\\pocdef{{{k}}}{{{v}}}" for k, v in sorted(N.items())]
-    (out / "poc_numbers.tex").write_text("\n".join(lines) + "\n")
-    (out / "poc_numbers.json").write_text(json.dumps(N, indent=1, default=str))
+    (out / "results_macros.tex").write_text("\n".join(lines) + "\n")
+    (out / "results_macros.json").write_text(json.dumps(N, indent=1, sort_keys=True, default=str) + "\n")
     print(f"wrote {len(N)} numbers and {len(list(out.glob('tab_*.tex')))} tables to {out}")
 
 
