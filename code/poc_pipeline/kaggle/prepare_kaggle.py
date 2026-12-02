@@ -32,6 +32,7 @@ def _kaggle_user():
 
 USER = _kaggle_user()
 DATASET = "attackviz-poc-bundle"
+EXTRA_REQUESTS = "results/phase2_extra/run/requests"
 PIP = ["vllm==0.34.0", "pyyaml", "pandas"]
 
 
@@ -45,12 +46,16 @@ def build_dataset(out):
     df = pd.read_csv(os.path.join(REPO, cfg["data"]["qa_csv"]), encoding="utf-8-sig", dtype=str)
     imgs = sorted(set(df.clean_image) | set(df.misleading_image))
     files = []
-    for d in ["code/poc_pipeline", "code/poc_pipeline/prompts", "code/poc_pipeline/kaggle"]:
+    for d in ["code/poc_pipeline", "code/poc_pipeline/prompts", "code/poc_pipeline/kaggle",
+              "code/poc_pipeline/phase2_extra"]:
         for fn in sorted(os.listdir(os.path.join(REPO, d))):
             p = os.path.join(REPO, d, fn)
             if os.path.isfile(p) and fn.endswith((".py", ".txt", ".yaml", ".csv")) and fn != "launcher.py":
                 files.append(f"{d}/{fn}")
     files += ["code/attackviz_hf/annot_common.py", "code/attackviz_hf/load_attackviz.py", cfg["data"]["qa_csv"]]
+    extra_req = os.path.join(REPO, EXTRA_REQUESTS)          # prebuilt Phase 2 extra requests (build_extra.py)
+    if os.path.isdir(extra_req):
+        files += [f"{EXTRA_REQUESTS}/{fn}" for fn in sorted(os.listdir(extra_req))]
     files += [f"{cfg['data']['image_root']}/{p}" for p in imgs]
     with tarfile.open(os.path.join(out, "bundle.tar.gz"), "w:gz") as tar:
         for f in files:
@@ -65,12 +70,13 @@ def build_dataset(out):
     print(f"dataset: {len(files)} files ({len(imgs)} images) -> {out}/bundle.tar.gz")
 
 
-def build_kernel(out, run_id, models, n_items, judge_check):
+def build_kernel(out, run_id, models, n_items, judge_check, entry="run_all"):
     os.makedirs(out, exist_ok=True)
     src = open(os.path.join(HERE, "launcher.py")).read()
     src = (src.replace('"__RUN_ID__"', json.dumps(run_id)).replace('"__MODELS__"', json.dumps(models))
            .replace("__N_ITEMS__", str(n_items or 0)).replace("__JUDGE_CHECK__", str(bool(judge_check)))
-           .replace("__PIP__", json.dumps(PIP)))
+           .replace("__PIP__", json.dumps(PIP)).replace('"__ENTRY__"', json.dumps(entry))
+           .replace('"__EXTRA_REQUESTS__"', json.dumps(EXTRA_REQUESTS)))
     slug = f"attackviz-poc-{run_id}"
     open(os.path.join(out, "run.py"), "w").write(src)
     json.dump({"id": f"{USER}/{slug}", "title": slug, "code_file": "run.py", "language": "python",
@@ -87,10 +93,13 @@ def main():
     ap.add_argument("--models", default="qwen,internvl,kimi,judge")
     ap.add_argument("--n-items", type=int, default=0)
     ap.add_argument("--judge-check", action="store_true")
+    ap.add_argument("--entry", choices=["run_all", "run_extra"], default="run_all",
+                    help="run_extra = Phase 2 extra jobs from the prebuilt requests")
     ap.add_argument("--build-dir", default=os.path.join(HERE, "build"))
     a = ap.parse_args()
     build_dataset(os.path.join(a.build_dir, "dataset"))
-    build_kernel(os.path.join(a.build_dir, f"kernel_{a.run_id}"), a.run_id, a.models, a.n_items, a.judge_check)
+    build_kernel(os.path.join(a.build_dir, f"kernel_{a.run_id}"), a.run_id, a.models, a.n_items, a.judge_check,
+                 a.entry)
 
 
 if __name__ == "__main__":

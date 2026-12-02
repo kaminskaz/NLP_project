@@ -6,6 +6,7 @@ Writes (append-only, resumable: finished request_ids are skipped on restart)
   RUN/raw/<model>.jsonl              one row per call: request fields + output, tokens, finish reason
   RUN/logs/<model>/timing.jsonl      one row per batch: wall-clock, n, tokens, method
   RUN/logs/<model>/vram_trace.csv    nvidia-smi sample every second (memory, utilisation per GPU)
+  RUN/logs/<model>/ram_trace.csv     host RAM sample every second (system used, process-tree RSS)
   RUN/logs/<model>/env.json          hardware, library versions, model revision, load time, seeds
 """
 import argparse
@@ -55,6 +56,49 @@ class GpuMonitor(threading.Thread):
                     t = time.time()
                     for line in out.strip().splitlines():
                         w.writerow([f"{t:.2f}", self.tag] + [x.strip() for x in line.split(",")])
+                    f.flush()
+                except Exception:
+                    pass
+                self.stop_flag.wait(self.interval)
+
+    def stop(self):
+        self.stop_flag.set()
+
+
+class RamMonitor(threading.Thread):
+    """Samples host RAM once per second (system-wide used memory and the RSS of this process tree)."""
+
+    def __init__(self, path, interval=1.0):
+        super().__init__(daemon=True)
+        self.path, self.interval, self.stop_flag = path, interval, threading.Event()
+        self.tag = "start"
+        try:
+            import psutil
+            self.psutil = psutil
+        except ImportError:
+            self.psutil = None
+
+    def run(self):
+        if self.psutil is None:
+            return
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        new = not os.path.exists(self.path)
+        me = self.psutil.Process()
+        with open(self.path, "a", newline="") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["t", "tag", "ram_used_mib", "ram_total_mib", "tree_rss_mib"])
+            while not self.stop_flag.is_set():
+                try:
+                    vm = self.psutil.virtual_memory()
+                    rss = me.memory_info().rss
+                    for c in me.children(recursive=True):
+                        try:
+                            rss += c.memory_info().rss
+                        except Exception:
+                            pass
+                    w.writerow([f"{time.time():.2f}", self.tag, (vm.total - vm.available) // 2**20,
+                                vm.total // 2**20, rss // 2**20])
                     f.flush()
                 except Exception:
                     pass
@@ -189,6 +233,8 @@ def run_requests(be, todo, out_path, log_dir, cfg, image_root, mon, label):
     gen_seconds = 0.0
     for method, rows in by_method.items():
         mon.tag = method
+        if getattr(mon, "ram", None):
+            mon.ram.tag = method
         max_tokens = cfg["decoding"]["max_tokens"][method]
         for i in range(0, len(rows), bs):
             chunk = rows[i:i + bs]
@@ -248,6 +294,9 @@ def main():
 
     mon = GpuMonitor(os.path.join(log_dir, "vram_trace.csv"))
     mon.start()
+    ram = RamMonitor(os.path.join(log_dir, "ram_trace.csv"))
+    ram.start()
+    mon.ram = ram
     t_start = time.time()
     env = dict(model_key=a.model, model_cfg=mcfg, backend=a.backend, seed=cfg["seed"], decoding=cfg["decoding"],
                batch_size=cfg["batch_size"],
@@ -259,7 +308,7 @@ def main():
     try:
         if not any(todo for *_, todo in plan):
             return
-        mon.tag = "load"
+        mon.tag = ram.tag = "load"
         be = MockBackend() if a.backend == "mock" else VllmBackend(mcfg, weights, cfg["seed"])
         env.update(download_seconds=be.download_seconds, load_seconds=be.load_seconds, llm_kwargs=be.llm_kwargs)
         write_json(os.path.join(log_dir, "env.json"), env)
@@ -273,6 +322,7 @@ def main():
         print(f"[{a.model}] done: generate {gen}", flush=True)
     finally:
         mon.stop()
+        ram.stop()
         if a.cleanup and a.backend == "vllm":
             shutil.rmtree(weights, ignore_errors=True)
 
