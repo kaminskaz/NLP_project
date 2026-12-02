@@ -302,8 +302,23 @@ def main():
     if X and (xrun / "metrics/cost_by_model.csv").exists():
         lab = {"m0_detect": ", orig.", "m1_plain": ", orig.", "m2_defect_aware": ", orig.", "m3_cot": ", orig.",
                "qa": " (run 2)"}
-        xr, xcbm, _ = cost_rows(xrun, lambda m: lab.get(m, ""), X.get("peak_ram"))
-        rows += ["MID", [f"\\multicolumn{{9}}{{@{{}}l}}{{\\emph{{Phase 2 extra run (controls and committee repeat)}}}}"]] + xr
+        xr, xcbm, xcme = cost_rows(xrun, lambda m: lab.get(m, ""), X.get("peak_ram"))
+        ram = X.get("peak_ram", {})
+        xsum = []                                  # main text: one row per model; per-method rows in the appendix
+        for m in [x for x in ["qwen", "internvl", "kimi"] if x in xcbm.index]:
+            c, cm = xcbm.loc[m], xcme[xcme.model == m]
+            peak = max(json.loads(c.peak_vram_mib_per_gpu).values(), default=0) / 1024
+            r_ram = ram.get(m, {}).get("peak_ram_used_gib")
+            run_lab = "controls, M2-T, M2-wrong, QA run 2" if m == "qwen" else "QA run 2"
+            xsum.append([MODEL_NAMES[m], f"{c.download_s + c.load_s:.0f}", run_lab, f"{int(c.n_calls):,}",
+                         f"{c.generate_s / 3600:.2f}", f"{c.generate_s / c.n_calls:.1f}",
+                         f"{cm.prompt_tokens.sum() / c.n_calls:.0f} / {cm.output_tokens.sum() / c.n_calls:.1f}",
+                         f"{peak:.1f}", f"{r_ram:.1f}" if r_ram is not None else "--"])
+        rows += ["MID", [f"\\multicolumn{{9}}{{@{{}}l}}{{\\emph{{Second session: controls and committee repeat}}}}"]] + xsum
+        (out / "tab_runtime_extra.tex").write_text(tabular(
+            "@{}lrlrrrcrr@{}",
+            [b("Model"), b("Load (s)"), b("Run"), b("Calls"), b("Gen.\\ (h)"), b("s/call"), b("Tok.\\ in/out"),
+             b("VRAM"), b("RAM")], xr))
         N["xGenH"] = f"{xcbm.generate_s.sum() / 3600:.1f}"
         N["xGpuH"] = f"{xcbm.gpu_seconds.sum() / 3600:.1f}"
         N["xCalls"] = f"{int(xcbm.n_calls.sum()):,}"

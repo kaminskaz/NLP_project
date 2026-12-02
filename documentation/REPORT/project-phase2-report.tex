@@ -370,7 +370,7 @@ No model is trained; B2 and B3 fit in \poc{fitBtwo} and \poc{fitBthree}~s on a l
 
 \begin{table*}[t]
 \centering
-\caption{Measured inference cost (\poc{nGpus}$\times$ \poc{gpuName}). Load = weight download and loading (s); Gen.\ = generation wall-clock time; Tok.\ = mean prompt / output tokens per call, image tokens included; VRAM = peak per GPU (GB), including vLLM's pre-allocated cache (92--95\% of the GPU); RAM = peak used host memory (GB), logged from the second session on; orig.\ = original chart.}
+\caption{Measured inference cost (\poc{nGpus}$\times$ \poc{gpuName}). Load = weight download and loading (s); Gen.\ = generation wall-clock time; Tok.\ = mean prompt / output tokens per call, image tokens included; VRAM = peak per GPU (GB), including vLLM's pre-allocated cache (92--95\% of the GPU); RAM = peak used host memory (GB), logged from the second session on; per-method rows of the second session in Table~\ref{tab:runtime-extra}.}
 \label{tab:runtime}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -596,6 +596,14 @@ This appendix holds the detailed PoC results behind Section~\ref{sec:poc}. With 
 \setlength{\tabcolsep}{3pt}
 \pocinput{tab_rerun}
 \end{table}
+
+\begin{table*}[!htbp]
+\centering
+\caption{Second Kaggle session (controls and repeated committee run) by method; columns as in Table~\ref{tab:runtime}.}
+\label{tab:runtime-extra}
+\footnotesize
+\pocinput{tab_runtime_extra}
+\end{table*}
 
 \begin{table}[!htbp]
 \centering
