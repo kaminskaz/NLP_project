@@ -49,6 +49,7 @@ FEATURE_NAMES = {"log_scale": "log-scale axis", "axis_not_zero": "bar axis not f
                  "similar_colours": "similar series colours", "scaling_factors": "scaled values",
                  "hidden_axis": "value axis hidden"}
 EXAMPLE_ITEM = "q0000"
+N_CANDIDATES = 500          # D1: prespecified candidate set (PoC 100 + next 400 of the balanced order)
 
 
 def tex(s):
@@ -105,6 +106,7 @@ def main():
     ap.add_argument("--reconcile", default=str(REPO / "results/phase2_extra/reconcile.json"))
     ap.add_argument("--judge-check-run", default=str(REPO / "results/poc/smoke_v3/_kaggle/smoke"))
     ap.add_argument("--out", default=str(REPO / "documentation/REPORT/generated"))
+    ap.add_argument("--allow-mock", action="store_true", help="pipeline test only: export a mock extra run")
     args = ap.parse_args()
     run, out, jrun, xrun = Path(args.run_dir), Path(args.out), Path(args.judge_run), Path(args.extra_run)
     out.mkdir(parents=True, exist_ok=True)
@@ -112,7 +114,7 @@ def main():
     S = json.loads((met / "summary.json").read_text())
     man = json.loads((run / "manifest.json").read_text())
     X = json.loads((xrun / "metrics/extra_summary.json").read_text()) if (xrun / "metrics/extra_summary.json").exists() else {}
-    if X.get("backend") == "mock":
+    if X.get("backend") == "mock" and not args.allow_mock:
         X = {}                                    # never export mock numbers
     N = {}
 
@@ -272,7 +274,7 @@ def main():
         rows = []
         for m in [x for x in ["qwen", "internvl", "kimi", "judge"] if x in cbm.index]:
             c = cbm.loc[m]
-            peak = max(json.loads(c.peak_vram_mib_per_gpu).values()) / 1024
+            peak = max(json.loads(c.peak_vram_mib_per_gpu).values(), default=0) / 1024
             r_ram = (ram or {}).get(m, {}).get("peak_ram_used_gib")
             for i, r in enumerate(cme[cme.model == m].itertuples()):
                 rows.append([f"{MODEL_NAMES[m]}" if i == 0 else "", f"{c.download_s + c.load_s:.0f}" if i == 0 else "",
@@ -324,16 +326,22 @@ def main():
         rows = []
         for m in ["M0", "M1", "M2", "M3"]:
             cells = [pct(c22.get((m, ch, t))) for ch in ["misleading", "original"] for t in ["relevant", "irrelevant"]]
-            rows.append([METHOD_NAMES[m]] + cells + [pct(fr.loc[(m, "spec-clean"), "flag_rate"])])
+            rows.append([METHOD_NAMES[m]] + cells + [pct(fr.loc[(m, "spec-clean"), "flag_rate"]), f2(rq1[m]["macro_f1"])])
             N[f"origFlag{m}"] = pct(fr.loc[(m, "all"), "flag_rate"])
             N[f"origFlagClean{m}"] = pct(fr.loc[(m, "spec-clean"), "flag_rate"])
             for ch, kc in [("misleading", "Mis"), ("original", "Orig")]:
                 for t, kt_ in [("relevant", "Rel"), ("irrelevant", "Irr")]:
                     N[f"ctl{m}{kc}{kt_}"] = pct(c22.get((m, ch, t)))
+        rows.append("MID")
+        for key, name in [("m2_text_only", "M2-T text only (no chart)"), ("m2_wrong", "M2-wrong (wrong defect)")]:
+            r = X.get(key)
+            if r:
+                rows.append([name, pct(r["recall_relevant"]), pct(1 - r["recall_irrelevant"]), "--", "--", "--",
+                             f2(r["macro_f1"])])
         (out / "tab_controls.tex").write_text(tabular(
-            "@{}lccccc@{}",
+            "@{}lcccccc@{}",
             [b("Method"), b("Misl./rel."), b("Misl./irr."), b("Orig./rel."), b("Orig./irr."),
-             b("Orig., spec-clean")], rows))
+             b("Orig., spec-clean"), b("F1 (misl.)")], rows))
         N["mzeroOrigFlags"] = X["m0_original_flags"]
         N["mzeroOrigFlagsTarget"] = X["m0_original_flags_target"]
         for key, k in [("m2_text_only", "MtwoT"), ("m2_wrong", "MtwoW")]:
@@ -351,7 +359,7 @@ def main():
                 rows.append([MODEL_NAMES[r.model], r.chart, r.n, pct(r.answer_changed, 1), pct(r.correct_changed, 1),
                              f2(r.acc_run1), f2(r.acc_run2)])
             (out / "tab_rerun.tex").write_text(tabular(
-                "@{}llrccccc@{}"[:-3] + "@{}",
+                "@{}llrcccc@{}",
                 [b("Model"), b("Chart"), b("$n$"), b("Answer changed (\\%)"), b("Grade changed (\\%)"),
                  b("Acc.\\ run 1"), b("Acc.\\ run 2")], rows))
             o = X["rerun_overall"]
@@ -396,6 +404,32 @@ def main():
              recTestReserve=R["selected_by_split"].get("reserve/test", 0), recTrain=R["train_items_selected"],
              smokeItems=", ".join(R["smoke_items"]))
 
+    # ------------------------------------------------------------ design numbers (D1) and question form (B3 diagnosis)
+    selc = pd.read_csv(REPO / "data/hf_out_labeled/subset/selection.csv", dtype=str)
+    selc["order"] = selc.order.astype(int)
+    cand = selc.sort_values("order").head(N_CANDIDATES).misleader.value_counts()
+    retention = R["kept"] / R["poc_items"]
+    q_per_mis = 2 * N_CANDIDATES * retention / selc.misleader.nunique()
+    N.update(nCandidates=N_CANDIDATES, retentionPct=pct(retention), expRetained=f"{N_CANDIDATES * retention:.0f}",
+             expQPerMis=f"{q_per_mis:.0f}", ciHalfPP=f"{100 * 1.96 * (0.7 * 0.3 / q_per_mis) ** 0.5:.0f}",
+             candMisMin=int(cand.min()), candMisMax=int(cand.max()),
+             candMisMinName=MISLEADER_NAMES[cand.idxmin()].lower(),
+             stackedSelected=int((selc.misleader == "inappropriate_use_of_stacked").sum()))
+    qf = pd.read_csv(REPO / "data/poc_qa/poc_qa.csv", encoding="utf-8-sig")
+    sp = qf.groupby("label").question.apply(lambda x: x.str.rstrip().str.endswith(" ?").mean())
+    N["spaceQRel"], N["spaceQIrr"] = pct(sp["affected"]), pct(sp["unaffected"])
+    N["irrWritten"] = int(((qf.label == "unaffected") & (qf.origin == "annotator")).sum())
+    N["irrAccepted"] = int(((qf.label == "unaffected") & (qf.origin.str.startswith("attackviz"))).sum())
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
+    vec = TfidfVectorizer(ngram_range=(1, 2), lowercase=True, sublinear_tf=True, min_df=1)   # B3 settings, all items
+    Xq = vec.fit_transform(qf.question)
+    coef = LogisticRegression(C=1.0, solver="lbfgs", max_iter=1000).fit(Xq, (qf.label == "affected").astype(int)).coef_[0]
+    names = vec.get_feature_names_out()
+    order = coef.argsort()
+    N["bthreeRelTerms"] = ", ".join(f"``{names[i]}''" for i in order[::-1][:3])
+    N["bthreeIrrTerms"] = ", ".join(f"``{names[i]}''" for i in order[:3])
+
     r3 = pd.read_csv(met / "rq3_by_misleader.csv")
     acc = r3.pivot(index="misleader", columns="method", values="accuracy")
     nn = r3[r3.method == "M1"].set_index("misleader").n
@@ -404,7 +438,7 @@ def main():
             ["M0", "M1", "M2", "M3", "M4", "B3"]] + [f2(det.loc[mis, "detection_recall"]),
             f2(det.loc[mis, "any_flag_rate"])] for mis in acc.index]
     (out / "tab_rq3_misleader.tex").write_text(tabular(
-        "@{}lrccccccccc@{}"[:-5] + "@{}",
+        "@{}lr" + "c" * 8 + "@{}",
         [b("Misleader"), b("$n$"), b("M0"), b("M1"), b("M2"), b("M3"), b("M4"), b("B3"), b("M0 rec."),
          b("M0 any")], rows))
     r3q = pd.read_csv(met / "rq3_by_question_class.csv")
@@ -444,6 +478,11 @@ def main():
         src = img / "images" / f"{EXAMPLE_ITEM}_{kind}.png"
         if src.exists():
             shutil.copy(src, out / f"fig_example_{'original' if kind == 'clean' else kind}.png")
+
+    for src, dst in [("02_accuracy_by_misleader.png", "fig_by_misleader.png"),
+                     ("03_committee_outcomes.png", "fig_committee.png")]:
+        if (run / "figures" / src).exists():
+            shutil.copy(run / "figures" / src, out / dst)
 
     # ------------------------------------------------------------ write macros
     lines = ["% generated by code/poc_pipeline/export_latex.py -- do not edit by hand",
