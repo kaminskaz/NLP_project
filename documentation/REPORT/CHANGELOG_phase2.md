@@ -88,3 +88,14 @@ Codes: **FB n** = item n of the supervisors' written review; **RR n** = "Require
 | Appendix G | New | PoC results by misleader and question type, M0 detection by misleader, two figures |
 | Table `tab:guideline` caption | Fixed | `\protect\cite` (fragile command in a caption broke compilation) |
 
+
+## Condensation and finalisation (2 Dec 2026)
+
+| Where | Change | Note |
+|---|---|---|
+| Main text | Condensed | 14 → 9 pages; literature in one "Related work" paragraph; gap merged into concept; "What we measure" merged into settings; repeated points (control set, B3 wording leak, circularity, PoC deviations) kept once |
+| Main → appendices F/G | Moved | `tab:eda-composition`, `tab:eda-rel-irr`, `tab:poc-mcnemar`, `fig:poc-example`; `fig:poc-f1` dropped (duplicates Table 6) |
+| 10 Contribution | Filled | Tasks and hours from the team log and git history |
+| Appendix B | Filled | HMI expansion; Tonglet eval set; Hong, Correll, Yang, Lauer rows; EncQA n = 2,250 |
+| Appendix C | Rewritten | Week-by-week plan; 500 items by 21.12.2026 (dataset table aligned) |
+| Appendix E | Verified | All blue changes checked; items 7, 8, 11, 12, 16–18, 20, 21, 25, 31, 35, Q1, Q14 corrected to match the condensed text; `\showchangesfalse` |

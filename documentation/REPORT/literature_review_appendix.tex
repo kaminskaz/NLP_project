@@ -42,7 +42,7 @@ FACT & Factual chart-reading component of CHARTOM \\
 GPLv3 & GNU General Public License v3.0 \\
 GPT & Generative pre-trained transformer \\
 HF & Hugging Face (model and dataset hub) \\
-HMI & Human misleadingness index (CHARTOM) \TBD{verify expansion} \\
+HMI & Human Misleadingness Index (CHARTOM) \\
 IQR & Interquartile range \\
 $\kappa$ & Cohen's kappa, chance-corrected agreement \\
 LLM & Large language model \\
@@ -63,7 +63,6 @@ PDF & Portable Document Format \\
 pp & Percentage points (when comparing accuracy or performance) \\
 QA & Question answering \\
 SBERT & Sentence-BERT (sentence-level Bidirectional Encoder Representations from Transformers) \\
-TBD & To be determined (placeholder) \\
 SOTA & State of the art \\
 VLAT & Visualization Literacy Assessment Test \\
 VLM & Vision-language model \\
@@ -136,7 +135,7 @@ Tests six inference-time mitigation strategies, including warnings, metadata ext
 143 misleading + 124 faithful evaluation charts; separate ChartQA test = 2,500 questions. &
 19 MLLMs, with additional text-only components for some strategies. &
 % >>> FB 4: name the evaluation set
-Table-based QA improves misleading-chart accuracy by 15.4--19.6 pp on \TBD{evaluation set and split}, depending on the comparison. \\
+Table-based QA improves accuracy on the 143-chart misleading set of Experiments 1 and 3 by 15.4--19.6 pp, depending on the model. \\
 \addlinespace[3pt]
 4.~\cite{bharti2025chartom} &
 Separates factual chart reading (FACT) from predicting how humans will interpret a chart (MIND). Introduces a human-calibrated misleadingness score rather than relying only on model QA accuracy. &
@@ -206,9 +205,9 @@ performance on clean charts. \\
 % >>> [NEW row] FB 16 (Hong et al. suggested as closest precedent for controlled changes)
 19.~\cite{hong2025llms} &
 Evaluates LLMs on systematically modified versions of standard visualisations to test whether their data interpretation generalises beyond familiar designs. &
-\TBD{dataset, number of charts/questions, evaluation set} &
-\TBD{models} &
-\TBD{key result with dataset and split} \\
+Modified 53-item VLAT (12 visualisations with changed data to avoid memorised answers); each question asked 120 times per model, with and without the chart (25,440 responses); evaluation only. &
+GPT-4 (gpt-4-vision-preview), Gemini (gemini-pro-vision). &
+Textual-answer accuracy with the chart 38.27\% (GPT-4) and 32.39\% (Gemini), without it 28.33\% and 29.73\%; both below the general public's VLAT scores; models relied on prior knowledge rather than the chart. \\
 \addlinespace[3pt]
 \end{longtable}
 \endgroup
@@ -270,21 +269,21 @@ Human  &
 % >>> [NEW rows] FB 16
 20.~\cite{correll2020truncating} &
 Controlled experiments on y-axis truncation in bar and line charts; shows that the effect of truncation depends on the judgment being made. Motivates H1. &
-\TBD{studies, participants} &
+Three crowdsourced experiments (Prolific) with 40, 32 and 25 participants; bar and line charts with the y-axis starting at 0, 25 or 50\% of the data range. &
 Human &
-\TBD{key result} \\
+Truncation increased perceived severity in every experiment (Exp.~1: $F(2,76)=89$, $p<0.0001$); bar vs line made no difference; trend framing had a small effect and visual cues for truncation (broken axis, gradient) did not remove it. \\
 \addlinespace[3pt]
 21.~\cite{yang2021truncating} &
 Tests whether the misleading effect of truncated bar graphs on magnitude judgments persists. Used for the truncated-axis examples in the annotation guideline. &
-\TBD{studies, participants} &
+Five studies, including PhD students in quantitative fields and the humanities. &
 Human &
-\TBD{key result} \\
+83.5\% of participants across the five studies showed a truncation effect; it persisted after viewers were taught about truncation, and graph literacy did not predict its size. \\
 \addlinespace[3pt]
 22.~\cite{lauer2020deceptive} &
 Compares the deceptive potential of several common design tactics in one human study. &
-\TBD{participants, tactics} &
+329 participants in four treatments; bar, line, pie and bubble charts; truncated axes, 3-D exaggeration and arbitrary sizing. &
 Human &
-\TBD{key result} \\
+Deceptive designs caused misinterpretation for every graph type compared with control charts; exaggerated titles had no significant effect. \\
 \addlinespace[3pt]
 \end{longtable}
 \endgroup
@@ -316,10 +315,9 @@ On VLAT n=53, guessing-adjusted score 19.67; raw correct responses by difficulty
 \addlinespace[3pt]
 16.~\cite{mukherjee2026encqa} &
 Systematically varies analytical task and chart encoding. Demonstrates that model performance depends on both dimensions and does not consistently improve with parameter count. &
-2,076 QA pairs; six encodings $\times$ eight task types; evaluation benchmark with no verified standard training split. &
+2,250 questions on 2,076 charts; six encodings $\times$ eight task types; evaluation benchmark with no standard training split. &
 Nine VLMs including GPT-4o, o1, InternVL2, Molmo, Phi-3.5-Vision and ChartGemma. &
-On EncQA n=2550, accuracy for 2 leading commercial models and the 3
-open source models, GPT 4o 67\%, OpenAI o1 73\%, Phi 3.5 55\%, InternVL2 26B  54\%, Molmo 7B-D 51\%. \\
+EncQA score (mean accuracy, $n=2{,}250$) of the two leading commercial and three best open models: GPT-4o 0.67, OpenAI o1 0.73, Phi-3.5 0.55, InternVL2-26B 0.54, Molmo-7B-D 0.51. \\
 \addlinespace[3pt]
 17.~\cite{masry2022chartqa} &
 Combines human-written and automatically generated chart questions. Introduces models that integrate extracted chart tables with visual features for logical reasoning. &
@@ -338,53 +336,50 @@ On PlotQA test, hybrid model 22.52\% accuracy versus 18.46\% VOES and 7.76\% SAN
 \end{landscape}
 
 
-% >>> [REVISED] weekly plan | FB: 28 (multi-week blocks split into weeks) | RR 8
+% >>> [REVISED 2 Dec] weekly plan from the team's work log | FB: 28 | RR 8
 \section{Work Plan and Responsibilities}
 \label{app:workplan}
 
-Table~\ref{tab:workplan} gives the weekly schedule from Phase 2 to Phase 3. Past weeks show what was done; owners are proposed \TBD{confirm}. All three authors annotate in every annotation week.
+Table~\ref{tab:workplan} gives the plan week by week (Monday--Sunday). Weeks up to the Phase 2 submission record the work done, from the team's log; later weeks are the plan to Phase 3. All three authors annotate in every annotation week (about 1.5~h per person per batch of 100 items).
 
 \begin{table*}[h]
 \centering
-\caption{Weekly project timeline and individual responsibilities. Annotation load per batch of 100 items: 3.75 person-hours of writing plus verification.}
+\caption{Weekly timeline and individual responsibilities.}
 \label{tab:workplan}
 \begingroup
 \footnotesize
 \setlength{\tabcolsep}{5pt}
 \renewcommand{\arraystretch}{1.2}
 \begin{tabularx}{\textwidth}{@{}
-  >{\raggedright\arraybackslash}p{0.14\textwidth}
+  >{\raggedright\arraybackslash}p{0.13\textwidth}
   >{\raggedright\arraybackslash}X
   >{\raggedright\arraybackslash}X
   >{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Week / milestone} &
-\textbf{Zofia Kamińska} &
-\textbf{Karolina Dunal} &
-\textbf{Mateusz Deptuch} \\
+\textbf{Week} & \textbf{Zofia Kamińska} & \textbf{Karolina Dunal} & \textbf{Mateusz Deptuch} \\
 \midrule
-\textbf{4 Nov 2026} Phase 1 & Proposal and SOTA review. & Methodology and metrics. & Experimental setup. \\
-\addlinespace[3pt]
-\textbf{5--17 Nov} & Redesign after review. & AttackViz EDA. & Environment and repository. \\
-\addlinespace[3pt]
-\textbf{18 Nov} Mid-term & Presentation. & Presentation. & Presentation. \\
-\addlinespace[3pt]
-\textbf{19 Nov--\TBD{date}} Phase 2 & Annotation guideline, rebuttal, report. & Subset selection, annotation tool, EDA section. & Inference pipeline, PoC runs, runtime logging. \\
-\addlinespace[3pt]
-\textbf{\TBD{date}--9 Dec} & Annotate and verify items 101--200. & Annotate and verify items 101--200. & Judge validation sample (200 answers). \\
-\addlinespace[3pt]
-\textbf{10--16 Dec} & Annotate items 201--300; agreement report. & Annotate items 201--300; prefix stability check, decide N. & Annotate items 201--300; full-run configs. \\
-\addlinespace[3pt]
-\textbf{17--23 Dec} & Annotate to 500; freeze ground truth. & Annotate to 500; final EDA. & Annotate to 500; committee run (M4). \\
-\addlinespace[3pt]
-\textbf{24--30 Dec} & Buffer. & Buffer. & M0--M3 runs; grading. \\
-\addlinespace[3pt]
-\textbf{31 Dec--6 Jan} & RQ1 analyses. & RQ3 analyses, error gallery. & RQ2 analyses, runtime table. \\
-\addlinespace[3pt]
-\textbf{7--12 Jan} & Final report. & Figures and examples. & README, reproduction check, video. \\
-\addlinespace[3pt]
-\textbf{13 Jan 2027} Phase 3 &
-\multicolumn{3}{c@{}}{Joint submission of report, reproducibility appendix, presentation, video and repository.} \\
+\textbf{27 Oct--2 Nov} & Phase 1 report, repository. & Phase 1 report. & Phase 1 report. \\
+\addlinespace[2pt]
+\textbf{3--9 Nov} (Phase 1 due 4 Nov) & Concept and methodology redesign; scope e-mail to the supervisor; review analysis and rebuttal. & Concept and methodology redesign. & -- \\
+\addlinespace[2pt]
+\textbf{10--16 Nov} & Conceptualisation documentation; dataset description; concept finalisation. & Conceptualisation documentation; rewriting report sections. & Concept finalisation; rebuttal sections. \\
+\addlinespace[2pt]
+\textbf{17--23 Nov} (mid-term 18 Nov) & Presentation; concept work after the Q\&A. & Presentation; concept work after the Q\&A. & Presentation. \\
+\addlinespace[2pt]
+\textbf{24--30 Nov} & EDA, subset selection and annotation tool; PoC annotation; report fixes after the Q\&A. & PoC annotation; verification of the report fixes. & PoC annotation; PoC inference pipeline and smoke runs. \\
+\addlinespace[2pt]
+\textbf{1--7 Dec} (Phase 2 due) & Report finalisation. & Report finalisation. & Full PoC run and analysis; PoC report sections; report finalisation. \\
+\midrule
+\textbf{8--14 Dec} & Annotate items 101--300; blinded second labelling. & Annotate items 101--300; blinded second labelling. & Annotate items 101--300; fix the judge rubric; human grading of the 200-answer judge sample. \\
+\addlinespace[2pt]
+\textbf{15--21 Dec} & Annotate to 500; agreement report; freeze the labels (21 Dec). & Annotate to 500; B2 and B3 baselines; prefix stability check. & Annotate to 500; control-set and repeated-run configuration. \\
+\addlinespace[2pt]
+\textbf{22 Dec--4 Jan} & Buffer (holidays). & Buffer (holidays). & Full runs: committee (M4), M0--M3 on main and control sets; grading. \\
+\addlinespace[2pt]
+\textbf{5--11 Jan} & RQ1 analyses; final report. & RQ3 analyses, figures and error examples. & RQ2 analyses, runtime table, README and reproduction check, video. \\
+\addlinespace[2pt]
+\textbf{12--13 Jan} (Phase 3 due 13 Jan 2027) &
+\multicolumn{3}{l@{}}{Joint submission of report, reproducibility appendix, presentation, video and repository.} \\
 \bottomrule
 \end{tabularx}
 \endgroup
