@@ -26,6 +26,7 @@
 \usepackage{todonotes}
 \usepackage{graphicx}
 \usepackage{longtable,hyperref,pdflscape}
+\usepackage{tikz}\usetikzlibrary{calc} % Figure 1 (images/pipeline_tikz.tex)
 %\setlength\titlebox{5cm}
 
 % Placeholder for values that do not exist yet (red in the PDF).
@@ -211,7 +212,7 @@ M4 Committee (behavioural ensemble) & Both charts, question; three models answer
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=0.7\linewidth]{images/pipeline_v2.png}
+    \input{images/pipeline_tikz}
     \caption{Study design. Five methods predict relevance for every item, scored against the human labels (RQ1). The committee (M4, dashed: it sees the original chart) also produces the observed answer changes that the single-model predictions are compared with (RQ2). RQ3 splits both analyses by misleader and question type.}
     \label{fig:pipeline}
 \end{figure*}
@@ -365,7 +366,7 @@ The pipeline ran end to end on all \poc{nQuestions} questions of the \poc{nItems
 % >>> [REVISED] runtime and memory: extra runs, CPU RAM, CPU times (C5) | REQ 2.7
 \section{Runtime and Memory}
 \label{sec:runtime}
-No model is trained; B2 and B3 fit in \poc{fitBtwo} and \poc{fitBthree}~s on a laptop CPU (Apple M1). Inference ran on Kaggle on \poc{nGpus}$\times$ NVIDIA \poc{gpuName} (15~GB each; no bfloat16, no FlashAttention), \poc{cpus} virtual CPUs and \poc{ramGB}~GB of RAM, with vLLM \poc{vllm} \cite{kwon2023vllm}; each model uses both GPUs and the models run one after another. Time is logged per batch of 16 requests, peak GPU memory (VRAM) and CPU memory are sampled every second, and tokens come from each model's tokenizer (Table~\ref{tab:runtime}). The PoC session took \poc{kernelH}~h: \poc{pipMin}~min of package installation, \poc{totalLoadMin}~min to download and load the four models and \poc{totalGenH}~h of generation (\poc{totalGpuH} GPU-hours); the control and repeat session took \poc{xKernelH}~h (\poc{xGpuH} GPU-hours, peak RAM \poc{peakRamMax}~GB). Reported VRAM includes vLLM's pre-allocated key--value (KV) cache, so it shows the reservation, not the model's minimum need. M3 costs about ten times more per call than M1 or M2 (mean \poc{mthreeOutTok} output tokens); InternVL3 and Kimi-VL are slower than Qwen, most likely because of CPU offloading. Grading and analysis take \poc{analysisSec}~s on the laptop CPU and reproduce every number exactly.
+No model is trained; B2 and B3 fit in \poc{fitBtwo} and \poc{fitBthree}~s on a laptop CPU (Apple M1). Inference ran on Kaggle on \poc{nGpus}$\times$ NVIDIA \poc{gpuName} (15~GB each; no bfloat16, no FlashAttention), \poc{cpus} virtual CPUs and \poc{ramGB}~GB of random-access memory (RAM), with vLLM \poc{vllm} \cite{kwon2023vllm}; each model uses both GPUs and the models run one after another. Time is logged per batch of 16 requests, peak GPU memory (VRAM) and CPU memory are sampled every second, and tokens come from each model's tokenizer (Table~\ref{tab:runtime}). The PoC session took \poc{kernelH}~h: \poc{pipMin}~min of package installation, \poc{totalLoadMin}~min to download and load the four models and \poc{totalGenH}~h of generation (\poc{totalGpuH} GPU-hours); the control and repeat session took \poc{xKernelH}~h (\poc{xGpuH} GPU-hours, peak RAM \poc{peakRamMax}~GB). Reported VRAM includes vLLM's pre-allocated key--value (KV) cache, so it shows the reservation, not the model's minimum need. M3 costs about ten times more per call than M1 or M2 (mean \poc{mthreeOutTok} output tokens); InternVL3 and Kimi-VL are slower than Qwen, most likely because of CPU offloading. Grading and analysis take \poc{analysisSec}~s on the laptop CPU and reproduce every number exactly.
 
 \begin{table*}[t]
 \centering
