@@ -31,7 +31,7 @@ METHOD_NAMES = {
     "QR": "Q-rule (detached `` ?'')", "QT": "Q-text LR", "QTN": "Q-text LR, normalised",
 }
 MODEL_NAMES = {"qwen": "Qwen2.5-VL-32B (AWQ)", "internvl": "InternVL3-38B (AWQ)",
-               "kimi": "Kimi-VL-A3B (fp16)", "judge": "Phi-4 judge (fp16)"}
+               "kimi": "Kimi-VL-A3B (float16)", "judge": "Phi-4 judge (float16)"}
 METHOD_ROWS = {"m0_detect": "M0", "m1_plain": "M1", "m2_defect_aware": "M2", "m3_cot": "M3", "qa": "QA, both charts",
                "judge": "Grading", "m2_text_only": "M2-T", "m2_wrong": "M2-wrong"}
 MISLEADER_NAMES = {
@@ -240,6 +240,7 @@ def main():
             f"{pct(g.loc[w, 'flip_rate'])} ({int(g.loc[w, 'n'])})" if w in g.index else "--" for w in who])
     (out / "tab_flip_model.tex").write_text(tabular(
         "@{}lcccc@{}", [b("Misleader"), b("Qwen"), b("InternVL"), b("Kimi-VL"), b("Majority")], rows))
+    N["flipCellMin"], N["flipCellMax"] = str(int(fm.n.min())), str(int(fm.n.max()))
 
     # ------------------------------------------------------------ target-misleader diagnostics, spec-clean subset
     T = S["target_diagnostics"]
@@ -515,6 +516,7 @@ def main():
     r3q = pd.read_csv(met / "rq3_by_question_class.csv")
     accq = r3q.pivot(index="question_class", columns="method", values="accuracy")
     nq = r3q[r3q.method == "M1"].set_index("question_class").n
+    N.update(nMisMin=int(nn.min()), nMisMax=int(nn.max()), nQcMin=int(nq.min()), nQcMax=int(nq.max()))
     ms = ["M0", "M1", "M2", "M3", "M4", "TP", "B2"]
     rows = [[QCLASS_NAMES[q], int(nq[q])] + [f2(accq.loc[q, m]) for m in ms]
             for q in QCLASS_NAMES if q in accq.index]
