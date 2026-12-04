@@ -4,8 +4,6 @@ Can a multimodal LLM tell *which* questions about a misleading chart are affecte
 We pair each AttackViz misleading chart with one question its flaw affects and one it does not (human-labelled),
 and compare a question-blind flaw detector, three prompting strategies, a three-model committee and classical baselines.
 
-[overleaf documentation](https://www.overleaf.com/project/6ae1c43cdef32a35d699e73b/share#4d0b09944d7289532bd44ad3e774fcee214dbf1ccf26afb0)
-
 ## Repository map
 | path | contents |
 |---|---|
