@@ -28,55 +28,56 @@
 \addtocounter{table}{-1}
 
 AI & Artificial intelligence \\
-$\alpha$ & Significance level of a statistical test \\
-% >>> [NEW abbreviations] FB 11, REQ 2.9
-AUC & Area under the receiver operating characteristic (ROC) curve \\
+AUC & Area under the receiver operating characteristic curve \\
 AWQ & Activation-aware weight quantisation (4-bit model weights) \\
-B1, B2, TP & Reference baselines: always relevant, metadata LR, question-type prior (Section~\ref{sec:baselines}) \\
+B1, B2 & Reference baselines: always relevant; logistic regression on question type and misleader (metadata; Section~\ref{sec:baselines}) \\
 bfloat16, float16 & 16-bit floating-point number formats (brain floating point; IEEE half precision) \\
 C$\rightarrow$W etc. & Answer outcome on original $\rightarrow$ misleading chart (C = correct, W = wrong) \\
-CPU & Central processing unit \\
 CI & Confidence interval \\
 CoT & Chain of thought (prompting) \\
+CPIA & Country Policy and Institutional Assessment (a World Bank indicator shown in a PlotQA chart) \\
+CPU & Central processing unit \\
+CSV & Comma-separated values, data storage format \\
 EDA & Exploratory data analysis \\
-CSV & Comma-Separated Values, data storage format \\
-CQA & Chart question answering \\
 EM & Exact match (evaluation metric) \\
 F1 & F1 score (harmonic mean of precision and recall) \\
-GB & Gigabyte \\
+FA, RR & Further action of the parallel review; required revision (Phase 1 feedback, Appendix~\ref{app:rebuttal}) \\
 FACT & Factual chart-reading component of CHARTOM \\
+GB, GiB, MiB & Gigabyte ($10^9$ bytes); gibibyte ($2^{30}$ bytes); mebibyte ($2^{20}$ bytes) \\
 GPLv3 & GNU General Public License v3.0 \\
 GPT & Generative pre-trained transformer \\
 GPU & Graphics processing unit \\
+H1--H3 & Hypotheses of this project (Section~\ref{sec:intro}) \\
 HF & Hugging Face (model and dataset hub) \\
 HMI & Human Misleadingness Index (CHARTOM) \\
 IQR & Interquartile range \\
 $\kappa$ & Cohen's kappa, chance-corrected agreement \\
 KV cache & Key--value cache of a transformer during generation \\
-LR & Logistic regression \\
 LLM & Large language model \\
-MAE & Mean Absolute Error \\
+LR & Logistic regression \\
+M0--M4 & The five relevance methods of this project (Table~\ref{tab:methods}) \\
+M2-T, M2-wrong & Controls: M2 without the image; M2 with a wrong misleader description (Section~\ref{sec:methods}) \\
+MAE & Mean absolute error \\
 MCC & Matthews correlation coefficient \\
+MCQ & Multiple-choice question \\
+MIND & Human-perception prediction component of CHARTOM \\
 ML & Machine learning \\
 MLLM & Multimodal large language model \\
 MPO & Mixed preference optimization (part of InternVL model names) \\
-M0--M4 & The five relevance methods of this project (Table~\ref{tab:methods}) \\
-M2-T, M2-wrong & Controls: M2 without the image; M2 with a wrong misleader description (Section~\ref{sec:methods}) \\
 MRFT & Model Reasoning Failure Taxonomy \\
-MCQ & Multiple-choice question \\
-MIND & Human-perception prediction component of CHARTOM \\
-N/R & Not reported \\
+NLP & Natural language processing \\
 $\omega$ & McDonald's omega, a reliability coefficient for questionnaires \\
 PoC & Proof of concept \\
-NLP & Natural language processing \\
-PDF & Portable Document Format \\
 pp & Percentage points (when comparing accuracy or performance) \\
+Q-rule, Q-text LR & Question-form baselines: detached-question-mark rule; LR on character n-grams of the question (Section~\ref{sec:baselines}) \\
 QA & Question answering \\
 RAM & Random-access memory (host memory) \\
-ROC & Receiver operating characteristic \\
+RQ1--RQ3 & Research questions of this project (Section~\ref{sec:intro}) \\
 SBERT & Sentence-BERT (sentence-level Bidirectional Encoder Representations from Transformers) \\
 SHA-256 & Secure Hash Algorithm with a 256-bit digest (file checksums) \\
 SOTA & State of the art \\
+TF-IDF & Term frequency--inverse document frequency (text features) \\
+TP & Question-type prior: majority label of the question's type among the other items (Section~\ref{sec:baselines}) \\
 VLAT & Visualization Literacy Assessment Test \\
 VLM & Vision-language model \\
 VRAM & Graphics-card (GPU) memory \\
@@ -104,7 +105,7 @@ VOES & Model baseline named VOES in the PlotQA comparison \\
 \begingroup
 \scriptsize
 \begin{longtable}{@{}p{0.16\linewidth}p{0.23\linewidth}p{0.21\linewidth}p{0.14\linewidth}p{0.20\linewidth}@{}}
-\caption{Sources describing directly the concept of misleading charts and AI. Unspecified dataset name means authors used a custom benchmark}\label{tab:literature-1}\\
+\caption{Sources describing directly the concept of misleading charts and AI. Unspecified dataset name means authors used a custom benchmark. Row numbers are not sequential: rows 1--18 keep their Phase 1 numbers so that the review's references to them (e.g.\ ``Table 3, row 2'') stay valid, and rows 19--23, the works suggested in the review, were added in Phase 2 to the table of their topic.}\label{tab:literature-1}\\
 \toprule
 \textbf{Source} & \textbf{Methodologies and Contributions} & \textbf{Dataset (evaluation procedure)} & \textbf{Method (models / people)} & \textbf{Key results} \\
 \midrule
@@ -230,7 +231,7 @@ Textual-answer accuracy with the chart 38.27\% (GPT-4) and 32.39\% (Gemini), wit
 \begingroup
 \scriptsize
 \begin{longtable}{@{}p{0.16\linewidth}p{0.23\linewidth}p{0.21\linewidth}p{0.14\linewidth}p{0.20\linewidth}@{}}
-\caption{Human perception and visualization methodology}\label{tab:literature-2}\\
+\caption{Human perception and visualization methodology. Row numbers are not sequential; see the note to Table~\ref{tab:literature-1}.}\label{tab:literature-2}\\
 \toprule
 \textbf{Source} & \textbf{Methodologies and Contributions} & \textbf{Dataset (evaluation procedure)} & \textbf{Method (models / people)} & \textbf{Key results} \\
 \midrule
@@ -313,7 +314,7 @@ Mean content validity ratio 0.66; reliability $\omega = 0.76$. \\
 \begingroup
 \scriptsize
 \begin{longtable}{@{}p{0.16\linewidth}p{0.23\linewidth}p{0.21\linewidth}p{0.14\linewidth}p{0.20\linewidth}@{}}
-\caption{General chart understanding and QA benchmarks}\label{tab:literature-3}\\
+\caption{General chart understanding and QA benchmarks. Row numbers are not sequential; see the note to Table~\ref{tab:literature-1}.}\label{tab:literature-3}\\
 \toprule
 \textbf{Source} & \textbf{Methodologies and Contributions} & \textbf{Dataset (evaluation procedure)} & \textbf{Method (models / people)} & \textbf{Key results} \\
 \midrule
@@ -389,7 +390,7 @@ Table~\ref{tab:workplan} gives the plan week by week (Monday--Sunday). Weeks up 
 \addlinespace[2pt]
 \textbf{24--30 Nov} (presentation and Q\&A 25 Nov) & Presentation and Q\&A; concept work after the Q\&A; EDA, subset selection and annotation tool; PoC annotation; report fixes after the Q\&A. & Presentation and Q\&A; concept work after the Q\&A; PoC annotation; verification of the report fixes. & Presentation and Q\&A; PoC annotation; PoC inference pipeline and smoke runs. \\
 \addlinespace[2pt]
-\textbf{1--7 Dec} (Phase 2 due) & Report finalisation. & Report finalisation. & Full PoC run and analysis; PoC report sections; revision: B2 baseline, deterministic regrade, statistics, chart audit, control and repeat runs (done 1--2 Dec); report finalisation. \\
+\textbf{1--7 Dec} (Phase 2 due) & EDA results; report updates; checking the revision results and the revised report; report finalisation. & Checking the revision results and the revised report; report finalisation. & Full PoC run and analysis; PoC report sections; revision after the reviews (2--4 Dec), directing Claude Code: baselines, deterministic regrade, statistics, chart audit, control and repeat runs, report revision; checking the results; report finalisation. \\
 \midrule
 \textbf{8--14 Dec} & Calibration round on PoC items; annotate candidates 101--300; second labelling of the 20\% sample. & Calibration round; annotate 101--300; second labelling; human check of the original-chart audit sheet. & Calibration round; annotate 101--300; human grading of the 200-answer grader sample. \\
 \addlinespace[2pt]
