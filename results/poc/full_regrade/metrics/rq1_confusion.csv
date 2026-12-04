@@ -15,5 +15,11 @@ M3,irrelevant,33,35,0
 M3,relevant,12,56,0
 M4,irrelevant,59,2,7
 M4,relevant,11,35,22
+QR,irrelevant,45,23,0
+QR,relevant,6,62,0
+QT,irrelevant,46,22,0
+QT,relevant,11,57,0
+QTN,irrelevant,45,23,0
+QTN,relevant,12,56,0
 TP,irrelevant,46,22,0
 TP,relevant,44,24,0
