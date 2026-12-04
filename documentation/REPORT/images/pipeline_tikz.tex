@@ -13,7 +13,7 @@
 \node[meth] (m2) at ([yshift=-1.2mm]m1.south west) {\textbf{M2 EX2 defect-aware}\\\scriptsize + description of the target misleader};
 \node[meth] (m3) at ([yshift=-1.2mm]m2.south west) {\textbf{M3 EX3 defect-menu CoT}\\\scriptsize misleader menu; lists defects, then Yes/No};
 \node[meth, dashed] (m4) at ([yshift=-1.2mm]m3.south west) {\textbf{M4 Committee (3 MLLMs)}\\\scriptsize answers on both charts; its flips feed RQ2};
-\node[meth, fill=black!4] (bl) at ([yshift=-1.2mm]m4.south west) {\textbf{Baselines and controls}\\\scriptsize B1, TP, B2, B3 (no model); M2-T (no image);\\ M2-wrong; M0--M3 on original charts};
+\node[meth, fill=black!4] (bl) at ([yshift=-1.2mm]m4.south west) {\textbf{Baselines and controls}\\\scriptsize B1, TP, B2 (no model); M2-T (no image);\\ M2-wrong; M0--M3 on original charts};
 % right column
 \node[side, draw=blue!60!black, fill=blue!6, line width=0.8pt] (gt) at (10.2,0) {\textbf{Human ground truth}\\\scriptsize relevance of the target misleader,\\ frozen before any model run};
 \node[side] (rq1) at ($(gt.west |- m2.north)+(0,0)$) {\textbf{RQ1}\\\scriptsize predictions vs human labels:\\ macro-F1, pair accuracy};

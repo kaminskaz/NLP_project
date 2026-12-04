@@ -32,7 +32,7 @@ $\alpha$ & Significance level of a statistical test \\
 % >>> [NEW abbreviations] FB 11, REQ 2.9
 AUC & Area under the receiver operating characteristic (ROC) curve \\
 AWQ & Activation-aware weight quantisation (4-bit model weights) \\
-B1--B3, TP & Reference baselines: always relevant, metadata LR, question-only LR, question-type prior (Section~\ref{sec:baselines}) \\
+B1, B2, TP & Reference baselines: always relevant, metadata LR, question-type prior (Section~\ref{sec:baselines}) \\
 bfloat16, float16 & 16-bit floating-point number formats (brain floating point; IEEE half precision) \\
 C$\rightarrow$W etc. & Answer outcome on original $\rightarrow$ misleading chart (C = correct, W = wrong) \\
 CPU & Central processing unit \\
@@ -77,7 +77,6 @@ ROC & Receiver operating characteristic \\
 SBERT & Sentence-BERT (sentence-level Bidirectional Encoder Representations from Transformers) \\
 SHA-256 & Secure Hash Algorithm with a 256-bit digest (file checksums) \\
 SOTA & State of the art \\
-TF-IDF & Term frequency--inverse document frequency (text features) \\
 VLAT & Visualization Literacy Assessment Test \\
 VLM & Vision-language model \\
 VRAM & Graphics-card (GPU) memory \\
@@ -390,7 +389,7 @@ Table~\ref{tab:workplan} gives the plan week by week (Monday--Sunday). Weeks up 
 \addlinespace[2pt]
 \textbf{24--30 Nov} (presentation and Q\&A 25 Nov) & Presentation and Q\&A; concept work after the Q\&A; EDA, subset selection and annotation tool; PoC annotation; report fixes after the Q\&A. & Presentation and Q\&A; concept work after the Q\&A; PoC annotation; verification of the report fixes. & Presentation and Q\&A; PoC annotation; PoC inference pipeline and smoke runs. \\
 \addlinespace[2pt]
-\textbf{1--7 Dec} (Phase 2 due) & Report finalisation. & Report finalisation. & Full PoC run and analysis; PoC report sections; revision: B2/B3 baselines, deterministic regrade, statistics, chart audit, control and repeat runs (done 1--2 Dec); report finalisation. \\
+\textbf{1--7 Dec} (Phase 2 due) & Report finalisation. & Report finalisation. & Full PoC run and analysis; PoC report sections; revision: B2 baseline, deterministic regrade, statistics, chart audit, control and repeat runs (done 1--2 Dec); report finalisation. \\
 \midrule
 \textbf{8--14 Dec} & Calibration round on PoC items; annotate candidates 101--300; second labelling of the 20\% sample. & Calibration round; annotate 101--300; second labelling; human check of the original-chart audit sheet. & Calibration round; annotate 101--300; human grading of the 200-answer grader sample. \\
 \addlinespace[2pt]
@@ -398,7 +397,7 @@ Table~\ref{tab:workplan} gives the plan week by week (Monday--Sunday). Weeks up 
 \addlinespace[2pt]
 \textbf{22--28 Dec} & Holiday. & Holiday. & Full runs: committee (M4), M0--M3, M2-T and M2-wrong on misleading and original charts; grading. \\
 \addlinespace[2pt]
-\textbf{29 Dec--4 Jan} & Holiday. & Holiday. & Repeated committee run; baselines B2/B3 on the final set. \\
+\textbf{29 Dec--4 Jan} & Holiday. & Holiday. & Repeated committee run; baseline B2 on the final set. \\
 \addlinespace[2pt]
 \textbf{5--11 Jan} & RQ1 analyses; final report; independently sampled subset (not selected by committee effectiveness). & RQ3 analyses, figures and error examples; M1-plus-menu ablation. & RQ2 analyses; one model outside the committee; committee-replication diagnosis; runtime table, README and reproduction check, video. \\
 \addlinespace[2pt]
