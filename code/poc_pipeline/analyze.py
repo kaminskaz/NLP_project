@@ -10,6 +10,8 @@ import glob
 import json
 import os
 import platform
+import re
+import tracemalloc
 from itertools import combinations
 
 import numpy as np
@@ -17,6 +19,7 @@ import pandas as pd
 import time
 
 from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import cohen_kappa_score, matthews_corrcoef, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
@@ -27,14 +30,19 @@ from statsmodels.stats.multitest import multipletests
 from common import load_config, read_jsonl, write_json
 
 METHODS = ["M0", "M1", "M2", "M3", "M4"]
-BASELINES = ["B1", "TP", "B2"]
+BASELINES = ["B1", "TP", "B2", "QR", "QT", "QTN"]
 METHOD_NAMES = {"M0": "M0 detection-only", "M1": "M1 plain (EX1)", "M2": "M2 defect-aware (EX2)",
                 "M3": "M3 structured defect-menu CoT (EX3)", "M4": "M4 committee vote", "TP": "type-prior baseline",
                 "B1": "B1 always relevant", "B2": "B2 metadata LR (question type + target misleader)",
-                "M2T": "M2-T text-only Qwen (M2 prompt, no image)"}
+                "M2T": "M2-T text-only Qwen (M2 prompt, no image)",
+                "QR": "Q-rule: relevant iff the question ends with a detached ' ?'",
+                "QT": "Q-text LR (character 1-4-gram TF-IDF of the question)",
+                "QTN": "Q-text LR on normalised questions (stripped, lower-cased, detached ' ?' joined)"}
 # prespecified contrasts (A, B): Phase 2 plan, then the two added after the PoC (mid-term Q&A)
 CONTRASTS = [("M1", "M0"), ("M2", "M1"), ("M3", "M1"), ("M3", "M4"), ("M3", "B2"), ("M2", "M2T")]
 ADDED_AFTER_POC = {("M3", "B2"), ("M2", "M2T")}
+# exploratory family added at the Phase 2 revision (Holm within this family only): success levels 1 and 2
+EXPLORATORY = [("M2", "M0"), ("M3", "M0"), ("M2", "TP"), ("M3", "TP")]
 CLASSES = ["relevant", "irrelevant"]
 COMMITTEE = ["qwen", "internvl", "kimi"]
 OUTCOMES = ["CC", "CI", "IC", "II"]
@@ -148,7 +156,7 @@ def type_prior(preds):
     return q.assign(method="TP", pred=out)
 
 
-def paired_tests(allp, cfg):
+def paired_tests(allp, cfg, contrasts=None, family="prespecified"):
     """Prespecified contrasts (CONTRASTS). Primary: paired item-level bootstrap 95% CI of the macro-F1 difference;
     significance: paired item-level permutation test (the two methods' predictions swapped within an item),
     two-sided, Holm-corrected across the contrasts that could be computed. Secondary: pair-accuracy difference CI.
@@ -159,7 +167,7 @@ def paired_tests(allp, cfg):
     rng = np.random.default_rng(b["seed"] + 1)
     Sw = rng.integers(0, 2, size=(b["resamples"], len(items))).astype(float)   # 1 = swap within item
     rows = []
-    for a, c in CONTRASTS:
+    for a, c in (contrasts or CONTRASTS):
         A, B = allp[allp.method == a], allp[allp.method == c]
         if not len(A) or not len(B):
             continue
@@ -173,7 +181,8 @@ def paired_tests(allp, cfg):
         pfb, _, _ = _from_sums(Sw @ CA + (1 - Sw) @ CB, len(items))
         perm = pfa - pfb
         p = (1 + np.sum(np.abs(perm) >= abs(d_obs) - 1e-12)) / (len(perm) + 1)
-        rows.append(dict(contrast=f"{a} vs {c}", a=a, b=c, added_after_poc=(a, c) in ADDED_AFTER_POC,
+        rows.append(dict(contrast=f"{a} vs {c}", a=a, b=c, family=family,
+                         added_after_poc=(a, c) in ADDED_AFTER_POC or family != "prespecified",
                          macro_f1_a=float(fa[0]), macro_f1_b=float(fb[0]), macro_f1_diff=d_obs,
                          macro_f1_diff_ci=_ci(bfa - bfb, cfg), p_perm=float(p),
                          pair_acc_diff=dp_obs, pair_acc_diff_ci=_ci(bpa - bpb, cfg)))
@@ -184,12 +193,26 @@ def paired_tests(allp, cfg):
     return t
 
 
+QTEXT_TFIDF = dict(analyzer="char", ngram_range=(1, 4), lowercase=False, sublinear_tf=True, min_df=1)
+
+
+def detached_qmark(s):
+    """PlotQA's detached question mark: the question ends with ' ?' (space before '?')."""
+    return str(s).rstrip().endswith(" ?")
+
+
+def normalise_question(s):
+    """Stripped, lower-cased, whitespace collapsed, the space before the final '?' removed."""
+    return re.sub(r"\s+\?$", "?", re.sub(r"\s+", " ", str(s).strip().lower()))
+
+
 def cv_baselines(preds, qtext, cfg):
-    """B2 (metadata: one-hot question type + target misleader) as a
-    logistic regression; out-of-fold predictions from 5-fold CV grouped by item (both questions of an item in the
+    """B2 (metadata: one-hot question type + target misleader), QT (character 1-4-gram TF-IDF of the question) and
+    QTN (the same on normalised questions) as logistic regressions, plus the Q-rule QR (no fitting); out-of-fold predictions from 5-fold CV grouped by item (both questions of an item in the
     same fold), preprocessing fitted inside each training fold, fixed hyperparameters, no search."""
     q = preds[preds.method == "M1"][["sample_id", "label", "truth", "question_class", "misleader",
                                      "chart_type"]].merge(qtext, on=["sample_id", "label"]).reset_index(drop=True)
+    q["question_norm"] = q.question.map(normalise_question)
     y = (q.truth == "relevant").astype(int).to_numpy()
     cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=cfg["seed"])
     lr = dict(C=1.0, solver="lbfgs", max_iter=1000, class_weight=None)
@@ -198,18 +221,39 @@ def cv_baselines(preds, qtext, cfg):
                                                     ["question_class", "misleader"])])),
                         ("lr", LogisticRegression(**lr))]),
     }
+    for name, col in [("QT", "question"), ("QTN", "question_norm")]:
+        specs[name] = Pipeline([("enc", ColumnTransformer([("tfidf", TfidfVectorizer(**QTEXT_TFIDF), col)])),
+                                ("lr", LogisticRegression(**lr))])
+    from sklearn.base import clone
     out, timing = [], {}
+    folds = list(cv.split(q, y, groups=q.sample_id))
     for name, pipe in specs.items():
         pred = np.empty(len(q), dtype=object)
-        t0 = time.perf_counter()
-        for tr, te in cv.split(q, y, groups=q.sample_id):
-            from sklearn.base import clone
+        fold_s = []
+        for tr, te in folds:
+            t0 = time.perf_counter()
             m = clone(pipe).fit(q.iloc[tr], y[tr])
+            fold_s.append(time.perf_counter() - t0)
             pred[te] = np.where(m.predict(q.iloc[te]) == 1, "relevant", "irrelevant")
-        timing[name] = time.perf_counter() - t0
-        out.append(q.drop(columns=["question"]).assign(method=name, pred=pred))
-    b1 = q.drop(columns=["question"]).assign(method="B1", pred="relevant")
-    return pd.concat(out + [b1], ignore_index=True), timing
+        timing[name] = dict(fold_seconds=fold_s, total_seconds=sum(fold_s))
+        out.append(q.drop(columns=["question", "question_norm"]).assign(method=name, pred=pred))
+    base = q.drop(columns=["question", "question_norm"])
+    b1 = base.assign(method="B1", pred="relevant")
+    qr = base.assign(method="QR", pred=np.where(q.question.map(detached_qmark), "relevant", "irrelevant"))
+    return pd.concat(out + [b1, qr], ignore_index=True), timing, (q, y, folds, specs)
+
+
+def fit_memory(q, y, folds, specs):
+    """Peak Python heap (tracemalloc) while fitting one fold of each fitted baseline; for the training-cost table."""
+    from sklearn.base import clone
+    out = {}
+    for name, pipe in specs.items():
+        tr, _ = folds[0]
+        tracemalloc.start()
+        clone(pipe).fit(q.iloc[tr], y[tr])
+        out[name] = tracemalloc.get_traced_memory()[1] / 2 ** 20
+        tracemalloc.stop()
+    return out
 
 
 def text_only_preds(extra_run, questions):
@@ -319,6 +363,55 @@ def target_diagnostics(preds, audit_path):
                                  accuracy=float((g.pred == g.truth).mean()),
                                  macro_f1=macro_f1(g.truth.to_numpy(), g.pred.to_numpy())))
     return out, pd.DataFrame(rows)
+
+
+def answer_is_text(gold):
+    """Answer type as in eda_phase2.answer_type: yes/no, numeric, else text."""
+    g = str(gold).strip()
+    if g.lower() in ("yes", "no"):
+        return False
+    try:
+        float(g.replace(",", ""))
+        return False
+    except ValueError:
+        return True
+
+
+def _cpu_name():
+    try:
+        import subprocess
+        return subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"]).decode().strip()
+    except Exception:
+        return platform.processor() or platform.machine()
+
+
+def _ram_gib():
+    try:
+        import subprocess
+        return round(int(subprocess.check_output(["sysctl", "-n", "hw.memsize"])) / 2 ** 30, 1)
+    except Exception:
+        try:
+            return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30, 1)
+        except Exception:
+            return None
+
+
+def flip_by_model(oc, preds):
+    """Committee flip rate per misleader on relevant questions: share of C->W among original-correct questions,
+    for each committee model and for the majority (>= 2 of 3 correct on the original, then >= 2 of 3 wrong on the
+    misleading chart). Descriptive; n per cell."""
+    mis = preds[preds.method == "M1"][["sample_id", "label", "misleader"]]
+    rel = oc[oc.label == "affected"].merge(mis, on=["sample_id", "label"])
+    rows = []
+    for m, g in rel.groupby("model"):
+        c = g[g.clean_correct.astype(bool)]
+        for mi, h in c.groupby("misleader"):
+            rows.append(dict(misleader=mi, who=m, n=len(h), flip_rate=float((h.outcome == "CI").mean())))
+    maj = rel.groupby(["sample_id", "misleader"]).agg(cc=("clean_correct", "sum"), mc=("mis_correct", "sum")).reset_index()
+    maj = maj[maj.cc >= 2]
+    for mi, h in maj.groupby("misleader"):
+        rows.append(dict(misleader=mi, who="majority", n=len(h), flip_rate=float((h.mc <= 1).mean())))
+    return pd.DataFrame(rows).sort_values(["misleader", "who"])
 
 
 def committee_analyses(oc, preds, qa):
@@ -576,7 +669,7 @@ def main():
 
     tp = type_prior(preds)
     qtext = qa[["sample_id", "label", "question"]].drop_duplicates(["sample_id", "label"])
-    bl, bl_seconds = cv_baselines(preds, qtext, cfg)
+    bl, bl_seconds, fitdata = cv_baselines(preds, qtext, cfg)
     qtab = preds[preds.method == "M1"].set_index(["sample_id", "label"], drop=False)
     m2t = text_only_preds(a.extra_run, qtab)
     allp = pd.concat([preds, tp, bl, m2t], ignore_index=True)
@@ -602,7 +695,8 @@ def main():
     item_tab.to_csv(os.path.join(md_dir, "rq1_item_outcomes.csv"))
 
     # 3. prespecified contrasts: paired item-level bootstrap CI + permutation test, Holm-corrected
-    mc = paired_tests(allp, cfg)
+    mc = pd.concat([paired_tests(allp, cfg), paired_tests(allp, cfg, EXPLORATORY, "exploratory")],
+                   ignore_index=True)
     mc.to_csv(os.path.join(md_dir, "rq1_contrasts.csv"), index=False)
     tdiag, spec_clean = target_diagnostics(preds, a.audit)
     spec_clean.to_csv(os.path.join(md_dir, "spec_clean_subset.csv"), index=False)
@@ -636,6 +730,16 @@ def main():
     qlen = q.groupby("label").n_words.describe()
     len_auc = roc_auc_score((q.label == "affected").astype(int), q.n_words)
     cls_mix = pd.crosstab(q.question_class, q.label)
+    gold = qa[["sample_id", "label", "gold"]].drop_duplicates(["sample_id", "label"])
+    q = q.merge(gold, on=["sample_id", "label"])
+    q["text_answer"] = q.gold.map(answer_is_text)
+    q["detached"] = q.question.map(detached_qmark)
+    qform = dict(
+        detached_share={lab: float(g.detached.mean()) for lab, g in q.groupby("label")},
+        text_answer_share={lab: float(g.text_answer.mean()) for lab, g in q.groupby("label")},
+        n={lab: int(len(g)) for lab, g in q.groupby("label")})
+    fm = flip_by_model(oc, preds)
+    fm.to_csv(os.path.join(md_dir, "flip_rate_by_misleader_model.csv"), index=False)
     # 15. judge vs deterministic grader
     jd = qa[qa.judge_correct.notna()]
     judge_stats = dict(n=int(len(jd)), agreement=float((jd.judge_correct.astype(bool) == jd.det_correct.astype(bool)).mean()) if len(jd) else np.nan,
@@ -658,11 +762,16 @@ def main():
     write_json(os.path.join(md_dir, "summary.json"), dict(
         rq1=summary, contrasts=mc.to_dict("records"), rq2=r2.to_dict("records"), judge=judge_stats,
         common_mode=common, hard_core=[list(h) for h in hard], question_length_auc=len_auc,
-        target_diagnostics=tdiag, spec_clean=spec_clean.to_dict("records"),
+        target_diagnostics=tdiag, spec_clean=spec_clean.to_dict("records"), question_form=qform,
         grader=str(qa.graded_by.mode().iloc[0]) if len(qa) else None))
     if a.record_timing:      # wall-clock CPU times vary between runs, so they are kept out of summary.json
+        mem = fit_memory(*fitdata)
         write_json(os.path.join(md_dir, "cpu_timing.json"), dict(
-            baseline_fit_seconds={k: round(v, 2) for k, v in bl_seconds.items()},
+            baseline_fit_seconds={k: round(v["total_seconds"], 3) for k, v in bl_seconds.items()},
+            baseline_fold_seconds={k: [round(s, 4) for s in v["fold_seconds"]] for k, v in bl_seconds.items()},
+            baseline_fit_peak_mib={k: round(v, 1) for k, v in mem.items()},
+            cpu=_cpu_name(), cpu_count=os.cpu_count(),
+            ram_gib=_ram_gib(), python=platform.python_version(),
             analysis_seconds=round(time.perf_counter() - t_start, 1), machine=platform.platform()))
 
     # ---------------------------------------------------------------- REPORT.md

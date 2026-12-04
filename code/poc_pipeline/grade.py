@@ -182,7 +182,21 @@ def main():
                     help="which grade decides correctness (both are always stored). Phase 2 revision: deterministic "
                          "(Section 2.3 rubric) is primary, the LLM judge is the sensitivity check. The original "
                          "PoC run (results/poc/full) was graded with --grader judge.")
+    ap.add_argument("--record-timing", action="store_true",
+                    help="also write metrics/cpu_timing_grade.json (wall-clock grading time; kept out of other outputs)")
     a = ap.parse_args()
+    import time as _time
+    _t0 = _time.perf_counter()
+    if a.record_timing:
+        import atexit
+        import json as _json
+
+        def _dump():
+            md = os.path.join(a.run_dir, "metrics")
+            os.makedirs(md, exist_ok=True)
+            with open(os.path.join(md, "cpu_timing_grade.json"), "w") as fh:
+                _json.dump({"grading_seconds": round(_time.perf_counter() - _t0, 2)}, fh, indent=2)
+        atexit.register(_dump)
     cfg = load_config()
     run = a.run_dir
     out = os.path.join(run, "graded")
