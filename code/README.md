@@ -6,8 +6,9 @@ PoC: 68 items, 136 questions) from the raw model outputs stored in the repositor
 refits the baselines, recomputes every metric and bootstrap interval (seed 0) and checks the result against the
 committed file. No GPU, no account and no download beyond the Python packages.
 
-Tested on: Apple M1 (8 cores), 8 GB RAM, macOS, Python 3.11.7. The script itself takes about 7 s and at most about
-0.3 GB of RAM; installing the packages takes 1--3 minutes; about 1 GB of disk.
+Tested on: Apple M1 (8 cores), 8 GB RAM, macOS, Python 3.11.7. The script takes 7--20 s (the first run in a new environment is the slowest) and at
+most about 0.3 GB of RAM; installing the packages took 23 s from a warm pip cache and takes a few minutes without one;
+about 1 GB of disk.
 ```bash
 git clone https://github.com/kaminskaz/NLP_project.git
 cd NLP_project
@@ -17,7 +18,7 @@ pip install -r code/poc_pipeline/requirements-cpu.txt # pinned versions
 cd code/poc_pipeline
 python reproduce_table6.py
 ```
-Expected output (the last line must say `yes`; exit code 0):
+Expected output (the last line must say `yes`, exit code 0; the time in brackets varies):
 ```
 Table 6: relevance on the misleading charts, AttackViz test split, PoC (68 items, 136 questions)
 method                  macro-F1 [95% CI]       acc.    MCC   pair

@@ -27,7 +27,7 @@ The Phase 2 submission is the annotated tag `phase2-submission`. In short, from 
 git checkout phase2-submission
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r code/poc_pipeline/requirements-cpu.txt
-cd code/poc_pipeline && python reproduce_table6.py      # recomputes Table 6 in about 7 s and checks it
+cd code/poc_pipeline && python reproduce_table6.py      # recomputes Table 6 in under 30 s and checks it
 ```
 Relevance results, AttackViz test split, PoC (68 items, 136 questions; deterministic grading; Table 6 of the report):
 
