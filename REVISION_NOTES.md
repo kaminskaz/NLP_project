@@ -9,17 +9,19 @@ Branch `phase2-revision`. Every number below is copied from `documentation/REPOR
 |---|---|
 | M3 defect-menu CoT (best single-model prompt) | 0.64 [0.57, 0.72] |
 | M4 committee (sees the original chart) | 0.76 [0.69, 0.82] |
-| B3 question-only logistic regression | 0.77 [0.70, 0.83] |
+| B2 metadata logistic regression | 0.56 [0.48, 0.63] |
 | M2-T: M2 prompt without the image | 0.45 [0.38, 0.52] |
 | M2-wrong: M2 with a wrong misleader | 0.54 |
 
-- The question wording reveals the label: B3 beats M3 (difference −0.12 [−0.22, −0.02], Holm p = 0.019).
-- M2 uses the chart: M2 − M2-T = +0.13 [0.05, 0.21], Holm p = 0.001 (success level 4, not level 3).
+- M3 is above B2 but not significantly (difference +0.09 [−0.01, 0.18], Holm p = 0.069): no prompt passes success level 3.
+- Question form differs: 91% of relevant but 34% of irrelevant questions end with PlotQA's detached " ?".
+- Baseline B3 (question-only TF-IDF LR) was removed from the study on 4 December 2026.
+- M2 uses the chart: M2 − M2-T = +0.13 [0.05, 0.21], Holm p = 0.001 (success level 4).
 - On original charts (target misleader absent) M1–M3 still call 4%, 22% and 49% of questions relevant.
 - A repeated greedy committee run reproduced all 816 answers (0.0% changed).
 - Deterministic grader vs Phi-4 judge: 95.5% agreement, κ = 0.89; no conclusion changes.
 
-## Checks (2 December 2026)
+## Checks (4 December 2026)
 
 - PDF: 36 pages; the main text (Sections 1–10, including the contribution table) ends on page 10; References start on page 11.
 - No undefined references, no `TBD` markers; `\TODO` remains only in the team-only cells listed below.
@@ -53,7 +55,7 @@ Branch `phase2-revision`. Every number below is copied from `documentation/REPOR
 | 7 (RR5) | Fixed | Table 12 (p. 19) | yes | yes |
 | 8 (RR5) | Fixed | Table 10 (p. 16) | yes | yes |
 | 9, 10, 37 (RR5) | Fixed | Table 1 (p. 3); Section 1.1 (p. 2) | yes | yes |
-| 11 (RR9) | Fixed | Appendix A (p. 14); Table 10 (p. 16); Section 2.2 (p. 4); Table 4 (p. 7); Section 1 (p. 1); Table 1 (p. 3); Section 4.1 (p. 7); Section 6 (p. 9) | yes | yes |
+| 11 (RR9) | Fixed | Appendix A (p. 14); Table 10 (p. 16); Section 2.2 (p. 4); Table 4 (p. 7); Section 1 (p. 1); Table 1 (p. 3); Section 4.1 (p. 7); Section 6 (p. 8) | yes | yes |
 | 12 (RR9) | Fixed (Mukherjee et al., Methani et al.); Rejected (Chen et al.\ page range) | — | yes | yes |
 | 13 (RR9) | Fixed | Section 10 (p. 10) | yes | yes |
 | 14 | Fixed | — | yes | yes |
@@ -61,18 +63,18 @@ Branch `phase2-revision`. Every number below is copied from `documentation/REPOR
 | 16 | Fixed (five works); Rejected (DePlot) | Section 1 (p. 1); Appendix B (p. 16); Section 8 (p. 9) | yes | yes |
 | 17 (RR1, FA1) | Fixed | Table 4 (p. 7); Section 2.1 (p. 2); Table 2 (p. 4) | yes | yes |
 | 18 (RR1) | Fixed (protocol); Deferred (relevance agreement, 8--14 Dec) | Section 2.1 (p. 2); Section 3.1 (p. 6); Table 13 (p. 20) | yes | yes |
-| 19 (RR7) | Rejected (superseded) / Fixed | Section 3 (p. 6); Section 9 (p. 10) | yes | yes |
-| 20 (RR6) | Fixed | Section 3 (p. 6); Section 9 (p. 10) | yes | yes |
+| 19 (RR7) | Rejected (superseded) / Fixed | Section 3 (p. 6); Section 9 (p. 9) | yes | yes |
+| 20 (RR6) | Fixed | Section 3 (p. 6); Section 9 (p. 9) | yes | yes |
 | 21 (RR6) | Fixed (AttackViz); Rejected, superseded (VisDeception) | Table 4 (p. 7); Table 16 (p. 28); Section 3.1 (p. 6) | yes | yes |
 | 22 | Fixed | Section 3.1 (p. 6) | yes | yes |
 | 23 (RR3, FA3) | Fixed | Section 2.3 (p. 4) | yes | yes |
 | 24 (RR3) | Fixed | Section 2.3 (p. 4) | yes | yes |
 | 25 (RR2, FA1) | Fixed | Section 2.1 (p. 2) | yes | yes |
-| 26 (RR8) | Fixed (open) / Rejected (closed) | Section 4.1 (p. 7); Section 6 (p. 9) | yes | yes |
+| 26 (RR8) | Fixed (open) / Rejected (closed) | Section 4.1 (p. 7); Section 6 (p. 8) | yes | yes |
 | 27 | Fixed | Figure 1 (p. 5); Table 3 (p. 5) | yes | yes |
 | 28 (RR8) | Fixed | Table 13 (p. 20) | yes | yes |
 | 29, 30, 38 (RR4, RR10) | Fixed | Section 2.2 (p. 4); Table 3 (p. 5); Section 5 (p. 7); Section 2.3 (p. 4) | yes | yes |
-| 31 (RR6) | Fixed | Section 9 (p. 10) | yes | yes |
+| 31 (RR6) | Fixed | Section 9 (p. 9) | yes | yes |
 | 32 | Fixed | Section 2.1 (p. 2) | yes | yes |
 | 33 | Fixed (pilot, grader); Deferred (200-answer validation, 15--21 Dec) | Section 5 (p. 7); Table 29 (p. 33); Table 13 (p. 20); Table 28 (p. 33) | yes | yes |
 | 34 | Fixed | Section 5 (p. 7); Section 2.3 (p. 4); Section 2.1 (p. 2); Section 2.2 (p. 4); Table 7 (p. 9) | yes | yes |

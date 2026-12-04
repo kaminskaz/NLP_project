@@ -92,10 +92,10 @@ git status --short results documentation/REPORT/generated            # empty out
 ```
 Expected Table 6 values (macro-F1 [95% CI] / pair accuracy): M0 0.50 [0.49, 0.50] / 0.00; M1 0.41 [0.35, 0.47] / 0.07;
 M2 0.58 [0.51, 0.65] / 0.26; M3 0.64 [0.57, 0.72] / 0.37; M4 0.76 [0.69, 0.82] / 0.44; B1 0.33 / 0.00;
-TP 0.50 [0.42, 0.58] / 0.21; B2 0.56 [0.48, 0.63] / 0.26; B3 0.77 [0.70, 0.83] / 0.56;
+TP 0.50 [0.42, 0.58] / 0.21; B2 0.56 [0.48, 0.63] / 0.26;
 M2-T 0.45 [0.38, 0.52] / 0.13.
 The bootstrap, permutation test and cross-validation folds are seeded (seed 0 in `config.yaml`).
-Wall-clock CPU times (B2/B3 fitting, analysis) are measured once with `analyze.py ... --record-timing`, which writes
+Wall-clock CPU times (B2 fitting, analysis) are measured once with `analyze.py ... --record-timing`, which writes
 `metrics/cpu_timing.json`; a plain rerun leaves that file unchanged.
 
 EDA numbers, tables and figures of Section 3.1 and Appendix F come from `code/attackviz_hf/eda_phase2.py`
@@ -136,7 +136,7 @@ guarantee bit-identical generations; compare `metrics/rq1_summary.csv` with the 
 | `infer.py` | runs one model with vLLM (or `--backend mock`); resumable; logs time, tokens, VRAM and CPU RAM |
 | `run_all.py` | runs all models one after another; `manifest.json` with commit, hashes and seed |
 | `grade.py` | parses outputs; grades QA answers (`--grader deterministic` default, or `judge`); M0–M4 predictions |
-| `analyze.py` | metrics, bootstrap CIs, B1/TP/B2/B3 baselines, paired bootstrap + permutation contrasts (Holm), RQ2 κ, diagnostics, cost |
+| `analyze.py` | metrics, bootstrap CIs, B1/TP/B2 baselines, paired bootstrap + permutation contrasts (Holm), RQ2 κ, diagnostics, cost |
 | `export_latex.py` | all report tables and numbers → `documentation/REPORT/generated/` |
 | `phase2_extra/` | chart audit, reconciliation, extra-run requests and analysis, abbreviation check |
 | `kaggle/`, `run_poc.sh`, `run_phase2_extra.sh` | Kaggle packaging and orchestration |
