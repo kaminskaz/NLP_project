@@ -43,6 +43,14 @@ Branch `phase2-final`, tag `phase2-submission`. Every number below is copied fro
   committee, M1+menu ablation).
 - Submission folder name: `Kaminska_Dunal_Deptuch`.
 
+## Commit history note (4 December 2026)
+
+Commit messages on `phase2-revision` and `phase2-final` (everything after `main`) were rewritten to remove
+co-author trailers; authors, dates and file contents are unchanged, but the commit hashes changed. The run manifests
+of `results/phase2_extra/run/` record the commit they were run from as `661757f` (with uncommitted changes); after the
+rewrite this commit is `d9879af`, tag `poc-prompts-v2`, with an identical file tree. `main` and the PoC run manifests
+(`bc9c292`) are unchanged.
+
 ## Rebuttal rows → PDF locations
 
 Generated from the LaTeX .aux file of the final build (every cited label resolves).
