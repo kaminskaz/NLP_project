@@ -592,17 +592,21 @@ def figures(run, summary, strat, dist):
     fig.savefig(os.path.join(fig_dir, "02_accuracy_by_misleader.png"), dpi=160)
     plt.close(fig)
 
-    # 3. committee outcome distribution (stacked, 2px surface gaps, counts printed, legend)
+    # 3. committee outcome distribution (stacked, 2px surface gaps, counts printed, legend); report terms
     if len(dist):
         d = dist.reset_index()
-        d["row"] = d.model + " / " + d.label
+        mname = {"qwen": "Qwen2.5-VL", "internvl": "InternVL3", "kimi": "Kimi-VL"}
+        lname = {"affected": "relevant", "unaffected": "irrelevant"}
+        oname = {"CC": "C\u2192C", "CI": "C\u2192W", "IC": "W\u2192C", "II": "W\u2192W"}
+        d["row"] = d.model.map(mname).fillna(d.model) + ", " + d.label.map(lname).fillna(d.label)
         d = d.iloc[::-1]
         tot = d[OUTCOMES].sum(axis=1)
         fig, ax = plt.subplots(figsize=(7, 3.6))
         left = np.zeros(len(d))
         for k, o in enumerate(OUTCOMES):
             v = (d[o] / tot).to_numpy()
-            ax.barh(range(len(d)), v, left=left, height=0.55, color=CAT[k], edgecolor="#ffffff", linewidth=2, label=o)
+            ax.barh(range(len(d)), v, left=left, height=0.55, color=CAT[k], edgecolor="#ffffff", linewidth=2,
+                    label=oname[o])
             for i, (vi, ci) in enumerate(zip(v, d[o])):
                 if vi > 0.07:
                     ax.text(left[i] + vi / 2, i, str(ci), ha="center", va="center", fontsize=8,
@@ -610,8 +614,8 @@ def figures(run, summary, strat, dist):
             left += v
         ax.set_yticks(range(len(d)), d.row)
         ax.set_xlim(0, 1)
-        ax.set_xlabel("share of questions (clean chart, misleading chart: C = correct, I = incorrect)")
-        ax.set_title("Committee QA outcomes by model and human label", loc="left", fontsize=11)
+        ax.set_xlabel("share of questions (original \u2192 misleading chart; C = correct, W = wrong)", fontsize=9)
+        ax.set_title("Committee answers (AttackViz test split, PoC; 68 questions per bar)", loc="left", fontsize=10)
         ax.legend(ncol=4, frameon=False, loc="upper left", bbox_to_anchor=(0, -0.22), fontsize=9)
         _style(ax)
         fig.tight_layout()
