@@ -18,7 +18,8 @@ stages:
 
 decoding:                   # greedy decoding everywhere (temperature 0)
   temperature: 0.0
-  max_tokens: {qa: 48, m0_detect: 64, m1_plain: 8, m2_defect_aware: 8, m3_cot: 1024, judge: 8}
+  max_tokens: {qa: 48, m0_detect: 64, m1_plain: 8, m2_defect_aware: 8, m3_cot: 1024, judge: 8,
+               m2_text_only: 8, m2_wrong: 8}     # Phase 2 extra controls (same budget as M2)
 
 # Hardware: Kaggle 2x Tesla T4 (15 GB each, sm75: no bf16, no FlashAttention), 30 GB host RAM.
 models:

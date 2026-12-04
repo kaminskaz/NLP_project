@@ -16,6 +16,8 @@ MODELS = "__MODELS__"
 N_ITEMS = __N_ITEMS__
 JUDGE_CHECK = __JUDGE_CHECK__
 PIP = __PIP__
+ENTRY = "__ENTRY__"                 # run_all (PoC) or run_extra (Phase 2 extra jobs)
+EXTRA_REQUESTS = "__EXTRA_REQUESTS__"
 
 t0 = time.time()
 sh = lambda c: subprocess.run(c, shell=True, check=False)  # noqa: E731
@@ -45,11 +47,15 @@ with open(f"{run_dir}/kernel_timing.txt", "w") as f:
 
 env = dict(os.environ, HF_HUB_DISABLE_PROGRESS_BARS="1", TOKENIZERS_PARALLELISM="false",
            VLLM_WORKER_MULTIPROC_METHOD="spawn")
-cmd = [sys.executable, f"{root}/code/poc_pipeline/run_all.py", "--run-dir", run_dir, "--models", MODELS,
-       "--root", root, "--weights-dir", "/tmp/hf"]
-if N_ITEMS:
+if ENTRY == "run_extra":
+    cmd = [sys.executable, f"{root}/code/poc_pipeline/phase2_extra/run_extra.py", "--run-dir", run_dir,
+           "--requests-from", f"{root}/{EXTRA_REQUESTS}", "--models", MODELS, "--root", root, "--weights-dir", "/tmp/hf"]
+else:
+    cmd = [sys.executable, f"{root}/code/poc_pipeline/run_all.py", "--run-dir", run_dir, "--models", MODELS,
+           "--root", root, "--weights-dir", "/tmp/hf"]
+if N_ITEMS and ENTRY == "run_all":
     cmd += ["--n-items", str(N_ITEMS)]
-if JUDGE_CHECK:
+if JUDGE_CHECK and ENTRY == "run_all":
     cmd.append("--judge-check")
 print(" ".join(cmd), flush=True)
 rc = subprocess.run(cmd, env=env, cwd=f"{root}/code/poc_pipeline").returncode
