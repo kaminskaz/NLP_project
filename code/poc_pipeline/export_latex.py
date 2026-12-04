@@ -25,7 +25,7 @@ from common import REPO as _REPO
 
 REPO = Path(_REPO)
 METHOD_NAMES = {
-    "B1": "B1 always relevant", "TP": "TP question-type prior", "B2": "B2 metadata LR", "B3": "B3 question-only LR",
+    "B1": "B1 always relevant", "TP": "TP question-type prior", "B2": "B2 metadata LR",
     "M0": "M0 detection-only", "M1": "M1 plain", "M2": "M2 defect-aware", "M3": "M3 defect-menu CoT",
     "M2T": "M2-T text only", "M4": "M4 committee$^\\dagger$",
 }
@@ -144,7 +144,7 @@ def main():
         if m in rq1:
             rows.append(row(m))
     rows += ["MID", row("M4"), "MID"]
-    for m in ["B1", "TP", "B2", "B3"]:
+    for m in ["B1", "TP", "B2"]:
         rows.append(row(m))
     N["f1MfourDecided"] = f2(rq1["M4"]["macro_f1_covered_only"])
     N["accMfourDecided"] = f2(rq1["M4"]["accuracy_covered_only"])
@@ -174,7 +174,7 @@ def main():
         [b("A vs B"), b("$\\Delta$F1"), b("95\\% CI"), b("$p$"), b("$p_{\\mathrm{Holm}}$"), b("$\\Delta$pair"),
          b("95\\% CI")], rows))
     TM = json.loads((met / "cpu_timing.json").read_text())       # measured once with analyze.py --record-timing
-    N["fitBtwo"], N["fitBthree"] = (f"{TM['baseline_fit_seconds'][k]:.2f}" for k in ["B2", "B3"])
+    N["fitBtwo"] = f"{TM['baseline_fit_seconds']['B2']:.2f}"
     N["analysisSec"] = f"{TM['analysis_seconds']:.0f}"
 
     # ------------------------------------------------------------ target-misleader diagnostics, spec-clean subset
@@ -420,7 +420,7 @@ def main():
              recTestReserve=R["selected_by_split"].get("reserve/test", 0), recTrain=R["train_items_selected"],
              smokeItems=", ".join(R["smoke_items"]))
 
-    # ------------------------------------------------------------ design numbers (D1) and question form (B3 diagnosis)
+    # ------------------------------------------------------------ design numbers (D1) and question form
     selc = pd.read_csv(REPO / "data/hf_out_labeled/subset/selection.csv", dtype=str)
     selc["order"] = selc.order.astype(int)
     cand = selc.sort_values("order").head(N_CANDIDATES).misleader.value_counts()
@@ -436,31 +436,22 @@ def main():
     N["spaceQRel"], N["spaceQIrr"] = pct(sp["affected"]), pct(sp["unaffected"])
     N["irrWritten"] = int(((qf.label == "unaffected") & (qf.origin == "annotator")).sum())
     N["irrAccepted"] = int(((qf.label == "unaffected") & (qf.origin.str.startswith("attackviz"))).sum())
-    from sklearn.feature_extraction.text import TfidfVectorizer
-    from sklearn.linear_model import LogisticRegression
-    vec = TfidfVectorizer(ngram_range=(1, 2), lowercase=True, sublinear_tf=True, min_df=1)   # B3 settings, all items
-    Xq = vec.fit_transform(qf.question)
-    coef = LogisticRegression(C=1.0, solver="lbfgs", max_iter=1000).fit(Xq, (qf.label == "affected").astype(int)).coef_[0]
-    names = vec.get_feature_names_out()
-    order = coef.argsort()
-    N["bthreeRelTerms"] = ", ".join(f"``{names[i]}''" for i in order[::-1][:3])
-    N["bthreeIrrTerms"] = ", ".join(f"``{names[i]}''" for i in order[:3])
 
     r3 = pd.read_csv(met / "rq3_by_misleader.csv")
     acc = r3.pivot(index="misleader", columns="method", values="accuracy")
     nn = r3[r3.method == "M1"].set_index("misleader").n
     det = pd.read_csv(met / "m0_detection_by_misleader.csv").set_index("misleader")
     rows = [[MISLEADER_NAMES.get(mis, tex(mis)), int(nn[mis])] + [f2(acc.loc[mis, m]) for m in
-            ["M0", "M1", "M2", "M3", "M4", "B3"]] + [f2(det.loc[mis, "detection_recall"]),
+            ["M0", "M1", "M2", "M3", "M4", "B2"]] + [f2(det.loc[mis, "detection_recall"]),
             f2(det.loc[mis, "any_flag_rate"])] for mis in acc.index]
     (out / "tab_rq3_misleader.tex").write_text(tabular(
         "@{}lr" + "c" * 8 + "@{}",
-        [b("Misleader"), b("$n$"), b("M0"), b("M1"), b("M2"), b("M3"), b("M4"), b("B3"), b("M0 rec."),
+        [b("Misleader"), b("$n$"), b("M0"), b("M1"), b("M2"), b("M3"), b("M4"), b("B2"), b("M0 rec."),
          b("M0 any")], rows))
     r3q = pd.read_csv(met / "rq3_by_question_class.csv")
     accq = r3q.pivot(index="question_class", columns="method", values="accuracy")
     nq = r3q[r3q.method == "M1"].set_index("question_class").n
-    ms = ["M0", "M1", "M2", "M3", "M4", "TP", "B3"]
+    ms = ["M0", "M1", "M2", "M3", "M4", "TP", "B2"]
     rows = [[QCLASS_NAMES[q], int(nq[q])] + [f2(accq.loc[q, m]) for m in ms]
             for q in QCLASS_NAMES if q in accq.index]
     (out / "tab_rq3_qclass.tex").write_text(tabular(

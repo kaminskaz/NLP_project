@@ -17,7 +17,6 @@ import pandas as pd
 import time
 
 from sklearn.compose import ColumnTransformer
-from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import cohen_kappa_score, matthews_corrcoef, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
@@ -28,14 +27,14 @@ from statsmodels.stats.multitest import multipletests
 from common import load_config, read_jsonl, write_json
 
 METHODS = ["M0", "M1", "M2", "M3", "M4"]
-BASELINES = ["B1", "TP", "B2", "B3"]
+BASELINES = ["B1", "TP", "B2"]
 METHOD_NAMES = {"M0": "M0 detection-only", "M1": "M1 plain (EX1)", "M2": "M2 defect-aware (EX2)",
                 "M3": "M3 structured defect-menu CoT (EX3)", "M4": "M4 committee vote", "TP": "type-prior baseline",
                 "B1": "B1 always relevant", "B2": "B2 metadata LR (question type + target misleader)",
-                "B3": "B3 question-only LR (TF-IDF)", "M2T": "M2-T text-only Qwen (M2 prompt, no image)"}
+                "M2T": "M2-T text-only Qwen (M2 prompt, no image)"}
 # prespecified contrasts (A, B): Phase 2 plan, then the two added after the PoC (mid-term Q&A)
-CONTRASTS = [("M1", "M0"), ("M2", "M1"), ("M3", "M1"), ("M3", "M4"), ("M3", "B3"), ("M2", "M2T")]
-ADDED_AFTER_POC = {("M3", "B3"), ("M2", "M2T")}
+CONTRASTS = [("M1", "M0"), ("M2", "M1"), ("M3", "M1"), ("M3", "M4"), ("M3", "B2"), ("M2", "M2T")]
+ADDED_AFTER_POC = {("M3", "B2"), ("M2", "M2T")}
 CLASSES = ["relevant", "irrelevant"]
 COMMITTEE = ["qwen", "internvl", "kimi"]
 OUTCOMES = ["CC", "CI", "IC", "II"]
@@ -186,8 +185,8 @@ def paired_tests(allp, cfg):
 
 
 def cv_baselines(preds, qtext, cfg):
-    """B2 (metadata: one-hot question type + target misleader) and B3 (question-only: TF-IDF word uni+bigrams) as
-    logistic regressions; out-of-fold predictions from 5-fold CV grouped by item (both questions of an item in the
+    """B2 (metadata: one-hot question type + target misleader) as a
+    logistic regression; out-of-fold predictions from 5-fold CV grouped by item (both questions of an item in the
     same fold), preprocessing fitted inside each training fold, fixed hyperparameters, no search."""
     q = preds[preds.method == "M1"][["sample_id", "label", "truth", "question_class", "misleader",
                                      "chart_type"]].merge(qtext, on=["sample_id", "label"]).reset_index(drop=True)
@@ -197,9 +196,6 @@ def cv_baselines(preds, qtext, cfg):
     specs = {
         "B2": Pipeline([("enc", ColumnTransformer([("oh", OneHotEncoder(handle_unknown="ignore"),
                                                     ["question_class", "misleader"])])),
-                        ("lr", LogisticRegression(**lr))]),
-        "B3": Pipeline([("enc", ColumnTransformer([("tfidf", TfidfVectorizer(ngram_range=(1, 2), lowercase=True,
-                                                                            sublinear_tf=True, min_df=1), "question")])),
                         ("lr", LogisticRegression(**lr))]),
     }
     out, timing = [], {}
@@ -557,7 +553,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--record-timing", action="store_true",
-                    help="also write metrics/cpu_timing.json (B2/B3 fit and analysis wall-clock time)")
+                    help="also write metrics/cpu_timing.json (B2 fit and analysis wall-clock time)")
     ap.add_argument("--extra-run", default=None,
                     help="Phase 2 extra run (results/phase2_extra/run): adds M2-T to RQ1 and the contrasts")
     ap.add_argument("--audit", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
@@ -696,7 +692,7 @@ def main():
         "(≥2 CI → relevant, ≥2 CC → irrelevant, otherwise undetermined = error).\n",
         "## RQ1 — relevance classification (human ground truth)\n", md(smd),
         "TP = type-prior baseline (majority label of the question class, leave-one-item-out); B1 = always relevant; "
-        "B2 / B3 = logistic regressions on metadata / question wording, out-of-fold from 5-fold CV grouped by item; "
+        "B2 = logistic regression on metadata (question type + target misleader), out-of-fold from 5-fold CV grouped by item; "
         "M2T = M2 prompt without the image (Phase 2 extra run). M4 abstains (undetermined) on some questions: it "
         "counts as a miss for the true class and adds no false positive; `*_covered_only` = decided questions only.\n",
         "![macro-F1](figures/01_macro_f1.png)\n",

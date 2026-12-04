@@ -2,7 +2,7 @@
 
   python phase2_extra/check_abbrev.py      -> prints tokens missing from Appendix A; exit code 1 if any
 
-A token is a word with at least two capital letters (e.g. AUC, TF-IDF, GPLv3, PoC, MLLMs), read from the
+A token is a word with at least two capital letters (e.g. AUC, VRAM, GPLv3, PoC, MLLMs), read from the
 report's .tex files and from the generated tables, after removing comments, \\cite/\\ref/\\label arguments, file
 paths and verbatim blocks. Tokens listed in ALLOWED are names, not abbreviations (model and dataset names,
 author names, method identifiers defined in the text) and are not required in Appendix A.
@@ -21,7 +21,7 @@ AttackViz PlotQA ChartQA ChartX CHARTOM EncQA VisDeception Misviz DePlot CALVI L
 Kimi-VL Kimi-VL-A3B InternVL3-38B InternVL3-78B-MPO InternVL3-38B-MPO Qwen2.5-VL Qwen2.5-VL-32B Qwen2.5-VL-7B
 Qwen2.5-VL-32B-Instruct Kimi-VL-A3B-Instruct InternVL3-38B-AWQ Qwen2.5-VL-32B-AWQ GPT-4o GPT-4o-mini GPT-4
 GPT-4.1 GPT-6 GPT-o3 OpenAI ChatGPT Claude GitHub LaTeX TikZ PyTorch NVIDIA Kaggle MTurk McNemar McDonald
-EX1 EX2 EX3 EX1--EX3 M0 M1 M2 M3 M4 B1 B2 B3 TP M2-T M2-wrong RQ1 RQ2 RQ3 H1 H2 H3 RR1 RR11 FA1 FA4
+EX1 EX2 EX3 EX1--EX3 M0 M1 M2 M3 M4 B1 B2 TP M2-T M2-wrong RQ1 RQ2 RQ3 H1 H2 H3 RR1 RR11 FA1 FA4
 RR1--RR11 FA1--FA4 TODO TBD README VIS IEEE ACL EMNLP CHI TVCG DOI SAN VOES VL-T5 T5 SBERT FACT MIND MRFT
 DePlot MiniCPM-V2.6-8B LLaVA-v1.6-Mistral-7B InternLM-7B Phi-4 Phi-4-5.57B Phi-3.5-Vision InternVL2-26B
 Molmo-7B-D Gemini Gemma ChartAttack Apple QA-pair GNU USA US CC CW WC WW II IC BibTeX DOIs
