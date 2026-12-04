@@ -1,8 +1,7 @@
 {
   "baseline_fit_seconds": {
-    "B2": 0.09,
-    "B3": 0.03
+    "B2": 0.06
   },
-  "analysis_seconds": 2.1,
+  "analysis_seconds": 2.2,
   "machine": "macOS-27.2.1-arm64-arm-64bit"
 }

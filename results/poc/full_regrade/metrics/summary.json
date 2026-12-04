@@ -257,38 +257,6 @@
       ]
     },
     {
-      "method": "B3",
-      "name": "B3 question-only LR (TF-IDF)",
-      "n": 136,
-      "accuracy": 0.7720588235294118,
-      "macro_f1": 0.7675213675213675,
-      "mcc": 0.5666880541285486,
-      "pair_accuracy": 0.5588235294117647,
-      "predicted_relevant_rate": 0.6397058823529411,
-      "coverage": 1.0,
-      "parse_error_rate": 0.0,
-      "precision_relevant": 0.7126436781609196,
-      "recall_relevant": 0.9117647058823529,
-      "f1_relevant": 0.7999999999999999,
-      "precision_irrelevant": 0.8775510204081632,
-      "recall_irrelevant": 0.6323529411764706,
-      "f1_irrelevant": 0.7350427350427351,
-      "macro_f1_covered_only": 0.7675213675213675,
-      "accuracy_covered_only": 0.7720588235294118,
-      "accuracy_ci": [
-        0.7058823529411765,
-        0.8382352941176471
-      ],
-      "macro_f1_ci": [
-        0.6979791250277593,
-        0.8346595932802829
-      ],
-      "pair_accuracy_ci": [
-        0.4411764705882353,
-        0.6764705882352942
-      ]
-    },
-    {
       "method": "M2T",
       "name": "M2-T text-only Qwen (M2 prompt, no image)",
       "n": 136,
@@ -407,25 +375,25 @@
       "significant_0.05": true
     },
     {
-      "contrast": "M3 vs B3",
+      "contrast": "M3 vs B2",
       "a": "M3",
-      "b": "B3",
+      "b": "B2",
       "added_after_poc": true,
       "macro_f1_a": 0.6442366560917236,
-      "macro_f1_b": 0.7675213675213675,
-      "macro_f1_diff": -0.12328471142964381,
+      "macro_f1_b": 0.5553618134263296,
+      "macro_f1_diff": 0.08887484266539403,
       "macro_f1_diff_ci": [
-        -0.2237192404295294,
-        -0.023813774110170296
+        -0.006965518381369994,
+        0.18380371849409044
       ],
-      "p_perm": 0.018698130186981302,
-      "pair_acc_diff": -0.19117647058823528,
+      "p_perm": 0.0688931106889311,
+      "pair_acc_diff": 0.10294117647058826,
       "pair_acc_diff_ci": [
-        -0.35294117647058826,
-        -0.02941176470588236
+        -0.04411764705882354,
+        0.25
       ],
-      "p_holm": 0.018698130186981302,
-      "significant_0.05": true
+      "p_holm": 0.0688931106889311,
+      "significant_0.05": false
     },
     {
       "contrast": "M2 vs M2T",

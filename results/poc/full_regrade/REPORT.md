@@ -19,10 +19,9 @@
 | B1       | B1 always relevant                                | 136 |      0.333 | [0.33, 0.33]  |      0.500 | [0.50, 0.50]  |  0.000 |           0.000 | [0.00, 0.00]       |                     1.000 |      1.000 |              0.000 |                   0.333 |
 | TP       | type-prior baseline                               | 136 |      0.502 | [0.42, 0.58]  |      0.515 | [0.44, 0.59]  |  0.031 |           0.206 | [0.12, 0.31]       |                     0.338 |      1.000 |              0.000 |                   0.502 |
 | B2       | B2 metadata LR (question type + target misleader) | 136 |      0.555 | [0.48, 0.63]  |      0.559 | [0.49, 0.63]  |  0.120 |           0.265 | [0.16, 0.37]       |                     0.412 |      1.000 |              0.000 |                   0.555 |
-| B3       | B3 question-only LR (TF-IDF)                      | 136 |      0.768 | [0.70, 0.83]  |      0.772 | [0.71, 0.84]  |  0.567 |           0.559 | [0.44, 0.68]       |                     0.640 |      1.000 |              0.000 |                   0.768 |
 | M2T      | M2-T text-only Qwen (M2 prompt, no image)         | 136 |      0.449 | [0.38, 0.52]  |      0.529 | [0.48, 0.58]  |  0.091 |           0.132 | [0.06, 0.22]       |                     0.882 |      1.000 |              0.000 |                   0.449 |
 
-TP = type-prior baseline (majority label of the question class, leave-one-item-out); B1 = always relevant; B2 / B3 = logistic regressions on metadata / question wording, out-of-fold from 5-fold CV grouped by item; M2T = M2 prompt without the image (Phase 2 extra run). M4 abstains (undetermined) on some questions: it counts as a miss for the true class and adds no false positive; `*_covered_only` = decided questions only.
+TP = type-prior baseline (majority label of the question class, leave-one-item-out); B1 = always relevant; B2 = logistic regression on metadata (question type + target misleader), out-of-fold from 5-fold CV grouped by item; M2T = M2 prompt without the image (Phase 2 extra run). M4 abstains (undetermined) on some questions: it counts as a miss for the true class and adds no false positive; `*_covered_only` = decided questions only.
 
 ![macro-F1](figures/01_macro_f1.png)
 
@@ -34,8 +33,6 @@ TP = type-prior baseline (majority label of the question class, leave-one-item-o
 | ('B1', 'relevant')    |            0 |         68 |              0 |
 | ('B2', 'irrelevant')  |           44 |         24 |              0 |
 | ('B2', 'relevant')    |           36 |         32 |              0 |
-| ('B3', 'irrelevant')  |           43 |         25 |              0 |
-| ('B3', 'relevant')    |            6 |         62 |              0 |
 | ('M0', 'irrelevant')  |           32 |         36 |              0 |
 | ('M0', 'relevant')    |           32 |         36 |              0 |
 | ('M1', 'irrelevant')  |           59 |          9 |              0 |
@@ -63,14 +60,14 @@ TP = type-prior baseline (majority label of the question class, leave-one-item-o
 
 ### Prespecified contrasts (paired item-level bootstrap CI and permutation test, Holm-corrected)
 
-| contrast   | a   | b   | added_after_poc   |   macro_f1_a |   macro_f1_b |   macro_f1_diff | macro_f1_diff_ci                             |   p_perm |   pair_acc_diff | pair_acc_diff_ci                             |   p_holm | significant_0.05   |
-|:-----------|:----|:----|:------------------|-------------:|-------------:|----------------:|:---------------------------------------------|---------:|----------------:|:---------------------------------------------|---------:|:-------------------|
-| M1 vs M0   | M1  | M0  | False             |        0.410 |        0.500 |          -0.090 | [-0.14963519873480927, -0.02441840136982174] |    0.001 |           0.074 | [0.014705882352941176, 0.1323529411764706]   |    0.002 | True               |
-| M2 vs M1   | M2  | M1  | False             |        0.581 |        0.410 |           0.171 | [0.09696902574916184, 0.24518576654078272]   |    0.000 |           0.191 | [0.08823529411764706, 0.29411764705882354]   |    0.001 | True               |
-| M3 vs M1   | M3  | M1  | False             |        0.644 |        0.410 |           0.235 | [0.14260658165096907, 0.3230702032619393]    |    0.000 |           0.294 | [0.16176470588235295, 0.4264705882352941]    |    0.001 | True               |
-| M3 vs M4   | M3  | M4  | False             |        0.644 |        0.761 |          -0.117 | [-0.20109363669296398, -0.03215465390063492] |    0.004 |          -0.074 | [-0.22058823529411759, 0.07352941176470584]  |    0.009 | True               |
-| M3 vs B3   | M3  | B3  | True              |        0.644 |        0.768 |          -0.123 | [-0.2237192404295294, -0.023813774110170296] |    0.019 |          -0.191 | [-0.35294117647058826, -0.02941176470588236] |    0.019 | True               |
-| M2 vs M2T  | M2  | M2T | True              |        0.581 |        0.449 |           0.132 | [0.053948886012536654, 0.2077078128854041]   |    0.000 |           0.132 | [0.02941176470588236, 0.23529411764705885]   |    0.001 | True               |
+| contrast   | a   | b   | added_after_poc   |   macro_f1_a |   macro_f1_b |   macro_f1_diff | macro_f1_diff_ci                             |   p_perm |   pair_acc_diff | pair_acc_diff_ci                            |   p_holm | significant_0.05   |
+|:-----------|:----|:----|:------------------|-------------:|-------------:|----------------:|:---------------------------------------------|---------:|----------------:|:--------------------------------------------|---------:|:-------------------|
+| M1 vs M0   | M1  | M0  | False             |        0.410 |        0.500 |          -0.090 | [-0.14963519873480927, -0.02441840136982174] |    0.001 |           0.074 | [0.014705882352941176, 0.1323529411764706]  |    0.002 | True               |
+| M2 vs M1   | M2  | M1  | False             |        0.581 |        0.410 |           0.171 | [0.09696902574916184, 0.24518576654078272]   |    0.000 |           0.191 | [0.08823529411764706, 0.29411764705882354]  |    0.001 | True               |
+| M3 vs M1   | M3  | M1  | False             |        0.644 |        0.410 |           0.235 | [0.14260658165096907, 0.3230702032619393]    |    0.000 |           0.294 | [0.16176470588235295, 0.4264705882352941]   |    0.001 | True               |
+| M3 vs M4   | M3  | M4  | False             |        0.644 |        0.761 |          -0.117 | [-0.20109363669296398, -0.03215465390063492] |    0.004 |          -0.074 | [-0.22058823529411759, 0.07352941176470584] |    0.009 | True               |
+| M3 vs B2   | M3  | B2  | True              |        0.644 |        0.555 |           0.089 | [-0.006965518381369994, 0.18380371849409044] |    0.069 |           0.103 | [-0.04411764705882354, 0.25]                |    0.069 | False              |
+| M2 vs M2T  | M2  | M2T | True              |        0.581 |        0.449 |           0.132 | [0.053948886012536654, 0.2077078128854041]   |    0.000 |           0.132 | [0.02941176470588236, 0.23529411764705885]  |    0.001 | True               |
 
 Target-misleader diagnostics: {"m0_charts": 68, "m0_flags": 74, "m0_charts_any_flag": 36, "m0_target_recall": 0.29411764705882354, "m0_target_precision": 0.2702702702702703, "m0_mean_flags": 1.088235294117647, "m3_mean_defects": 3.426470588235294, "m3_target_precision": 0.21888412017167383, "m0_nontarget_flags": 54, "m0_flags_preexisting": 2, "m0_flags_preexisting_share": 0.04054054054054054, "spec_clean_items": 51, "orig_charts": 68}
 
@@ -216,13 +213,13 @@ Value of information (accuracy difference vs M1):
 
 Accuracy by question class:
 
-| question_class   |    B1 |    B2 |    B3 |    M0 |    M1 |    M2 |   M2T |    M3 |    M4 |    TP |
-|:-----------------|------:|------:|------:|------:|------:|------:|------:|------:|------:|------:|
-| arithmetic       | 0.727 | 0.727 | 0.909 | 0.364 | 0.182 | 0.636 | 0.727 | 0.818 | 0.545 | 0.727 |
-| comparison       | 0.485 | 0.455 | 0.818 | 0.394 | 0.515 | 0.576 | 0.485 | 0.485 | 0.667 | 0.152 |
-| compound         | 0.696 | 0.696 | 0.783 | 0.609 | 0.304 | 0.652 | 0.696 | 0.696 | 0.609 | 0.696 |
-| data_retrieval   | 0.475 | 0.425 | 0.775 | 0.550 | 0.550 | 0.550 | 0.550 | 0.800 | 0.675 | 0.525 |
-| min_max          | 0.310 | 0.690 | 0.655 | 0.517 | 0.655 | 0.552 | 0.345 | 0.552 | 0.862 | 0.690 |
+| question_class   |    B1 |    B2 |    M0 |    M1 |    M2 |   M2T |    M3 |    M4 |    TP |
+|:-----------------|------:|------:|------:|------:|------:|------:|------:|------:|------:|
+| arithmetic       | 0.727 | 0.727 | 0.364 | 0.182 | 0.636 | 0.727 | 0.818 | 0.545 | 0.727 |
+| comparison       | 0.485 | 0.455 | 0.394 | 0.515 | 0.576 | 0.485 | 0.485 | 0.667 | 0.152 |
+| compound         | 0.696 | 0.696 | 0.609 | 0.304 | 0.652 | 0.696 | 0.696 | 0.609 | 0.696 |
+| data_retrieval   | 0.475 | 0.425 | 0.550 | 0.550 | 0.550 | 0.550 | 0.800 | 0.675 | 0.525 |
+| min_max          | 0.310 | 0.690 | 0.517 | 0.655 | 0.552 | 0.345 | 0.552 | 0.862 | 0.690 |
 
 ## Diagnosis (detection vs relevance reasoning)
 
